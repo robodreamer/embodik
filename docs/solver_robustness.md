@@ -1018,6 +1018,7 @@ Per-task `TaskSolveMode` controls how strictly a frame task must be met each vel
 | `SCALE` | Task rows scale down under conflict (elastic priority) | Default teleop |
 | `MIN_ERROR` | Minimum-error objective under hard constraints | Recovery near body; stall unfreeze |
 | `SCALE_ELASTIC` | Like `SCALE` + automatic **elastic band** on joint limits | Whole-body teleop near limit saturation |
+| `CERTIFIED_BEND` | *Experimental.* `SCALE` per solve; `solve_position_step` may take a budgeted, rollout-certified detour after a stall — see [Certified Bend](certified_bend.md) | Corner stalls (shelves, walls) |
 
 `PositionStepOptions.primary_allow_min_error_fallback = True` retries a stalled primary
 `SCALE` / `SCALE_ELASTIC` step once with **MIN_ERROR** while keeping collision and CoM active —

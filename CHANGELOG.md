@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental `TaskSolveMode.CERTIFIED_BEND` for `solve_position_step()`. When a
+  frame task stalls, a sequential short-horizon rollout certifies a bounded
+  detour before it is committed. The detour is limited by per-task
+  `bend_epsilon`, `bend_duration`, `bend_total_budget` and `bend_horizon`, and
+  these fields are mirrored on `PositionStepOptions`. A runtime monitor aborts the
+  detour on any budget violation. Joint limits, collision and CoM constraints are
+  never relaxed, and zero budgets reduce exactly to `SCALE`. Diagnostics are
+  `PositionIKResult.certified_bend_*` and the solver accessors
+  `certified_bend_*()` / `reset_certified_bend()`. CPU only: `solve_velocity()`
+  and `solve_position()` treat the mode as `SCALE`, and the acceleration solver
+  rejects it. See `docs/certified_bend.md` and
+  `scripts/benchmark_certified_bend.py`.
+
 ## [0.24.0] - 2026-11-20
 
 Reusable CPU optimization interfaces, constrained IK reliability fixes, and
