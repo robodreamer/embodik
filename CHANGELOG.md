@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `solve_position()` treat the mode as `SCALE`, and the acceleration solver
   rejects it. See `docs/certified_bend.md` and
   `scripts/benchmark_certified_bend.py`.
+- `CERTIFIED_BEND` certificate rollouts can run on worker threads
+  (`set_certified_bend_workers`) and be committed asynchronously
+  (`configure_certified_bend`: `commit_delay_ticks`, `nonblocking_commit`,
+  `parallel`, `max_candidates`, `early_stop`, `rollout_dt_scale`,
+  `rollout_stall_recovery`), with `certified_bend_search_pending` and
+  `certified_bend_search_time_ms` diagnostics. Threaded results equal inline
+  results for a fixed commit tick. See `docs/certified_bend_known_issues.md`.
 
 ## [0.24.0] - 2026-11-20
 
