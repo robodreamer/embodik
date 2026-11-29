@@ -102,16 +102,36 @@ Measured on 12 stall scenes (7200 ticks), one process, async runs paced at 100 H
   decomposition and check tolerance-level equivalence on the suite; cache
   recovery-margin distances across the rollout; balance plans across threads.
 
-## 4. The tuning set was also the evaluation set
+## 4. The tuning set was also the evaluation set (held-out result)
 
 The heuristics (candidate generator, 1 mm / 20-tick stall test, 1 cm bands,
 2 cm waypoint tolerance, budget 0.25 m / 2.5 s / 0.6 m·s / 1.5 s) were tuned on
-the same 79 scenes the 79/79 result comes from. That figure is a tuning-set
-number. Held-out scenes (new seeds, new shelf and wall geometry, narrow
-openings, obstacles near the goal, varied start poses) are reported in the
-held-out evaluation with the heuristics frozen first.
+the 79 tuning scenes, so 79/79 is a tuning-set number. They were frozen, then
+evaluated on 124 held-out Franka scenes (seeds from 1000; five new families;
+random start poses; an independent IK oracle kept only reachable goals; see
+`scripts/certified_bend_scenes.py` and `scripts/benchmark_certified_bend_suite.py`):
 
-- **Status.** Being closed by the held-out evaluation.
+| Method | Success (124 held-out) |
+|---|---|
+| `SCALE` | 76 (61%) |
+| `SCALE_ELASTIC` (stock) | 50 (40%) |
+| `SCALE` + elastic band | 76 (61%) |
+| `MIN_ERROR` | 61 (49%) |
+| `SCALE` + `MIN_ERROR` fallback | 78 (63%) |
+| plain weighted QP (SLSQP, finite-difference collision row) | 29 (23%) |
+| `CERTIFIED_BEND` | 115 (93%) |
+| `CERTIFIED_BEND` + elastic band | 114 (92%) |
+
+`CERTIFIED_BEND` was never worse than `SCALE` on any scene, and no method had a
+hard-constraint violation (clearance floor 0.0300 m throughout). It does not
+solve every case: 7 of 16 narrow-slot scenes and 2 of 10 wall-gap scenes still
+stall (gripper-forward approaches; a position-only detour does not recover
+orientation-limited approaches). `MIN_ERROR` beats `SCALE` on the low-shelf
+family (13/16 against 0/16) and loses elsewhere, so no single baseline mode
+dominates. The generator ranges were adjusted once, before any method ran, after
+a free-space reachability scan showed the first draft was unreachable.
+
+- **Status.** Closed for the Franka families above; RB-Y1 below.
 
 ## 5. Scope: position-only, one FrameTask
 
@@ -171,6 +191,15 @@ committed detour. A cheap verify step has to stay.
 | Precomputed signed distance fields and reachability maps | collision queries inside rollouts | faster steps, not fewer | resolution versus the 0.03 m margin; rebuild on every obstacle move | only after profiling shows distance queries dominate (not yet profiled) |
 | Cached rollout warm starts | the start-up of each rollout | small constant factor | stale state after any configuration change | low value; rollouts already start from the main snapshot |
 | GPU-batched learned dynamics | sequential rollouts | one batched forward pass | needs a surrogate for the collision-constrained `SCALE` step that does not exist; no GPU on the dev box | not worth starting before a surrogate exists |
+
+Prototype result (negative). A global plan prior learned on the tuning set
+(plan indices 13, 3, 11, 7, 1 first) plus a first-certified cutoff
+(`set_certified_bend_plan_priority`, `set_certified_bend_accept_first`) cut the
+search from 1930 to 292 rollout steps and still reached 79/79 on the tuning set,
+but only 94/124 held-out (low shelf 3/16 against 16/16 for the exhaustive
+search) and doubled the committed bends: plan indices encode geometry-dependent
+detours, so the prior memorised the tuning scenes. Exact pruning alone is safe
+but saves only 13% of rollout steps (stuck rollouts never accumulate regression).
 
 Critical read. The tuning-set results show success depends on fidelity of the
 rollout, so any surrogate must be judged against held-out scenes, not the 79
