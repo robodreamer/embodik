@@ -411,3 +411,18 @@ def test_nonblocking_commit_does_not_wait_for_slow_rollouts(tmp_path):
         worst = max(worst, (time.perf_counter() - t0) * 1e3)
         q = np.asarray(result.q_solution, dtype=float).copy()
     assert worst < 0.5 * search_ms, (worst, search_ms)
+
+
+@pytest.mark.parametrize("workers", [0, 2])
+def test_pruned_search_selects_the_same_detour_as_exhaustive_search(tmp_path, workers):
+    traces = []
+    for prune in (True, False):
+        _, solver = _make_solver_with_workers(
+            tmp_path, workers, commit_delay_ticks=0, parallel=bool(workers)
+        )
+        solver.set_certified_bend_pruning(prune)
+        trace, results = _rollout(solver, _options(eik.TaskSolveMode.CERTIFIED_BEND), 200)
+        traces.append((trace, [r.certified_bend_certificate_ok for r in results]))
+    assert any(traces[0][1]), "a detour must have been committed"
+    assert np.array_equal(traces[0][0], traces[1][0])
+    assert traces[0][1] == traces[1][1]

@@ -4698,9 +4698,10 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
       (result.stall_escape_count > 0 ||
        result.collision_rejection_count > 0 ||
        recovery_inside_collision_margin)) {
-    auto final_dist = evaluate_min_collision_distance(q);
-    if (final_dist.has_value() && std::isfinite(*final_dist) &&
-        *final_dist < collision_constraint_->min_distance - kCollisionTolerance) {
+    // Only the comparison matters here: skip pairs the broadphase certifies
+    // farther than the margin instead of an exact scan of every pair.
+    if (collision_distance_below(
+            q, collision_constraint_->min_distance - kCollisionTolerance)) {
       recovery_inside_collision_margin = true;
     }
   }
@@ -7255,9 +7256,10 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
       (result.stall_escape_count > 0 ||
        result.collision_rejection_count > 0 ||
        recovery_inside_collision_margin)) {
-    auto final_dist = evaluate_min_collision_distance(q);
-    if (final_dist.has_value() && std::isfinite(*final_dist) &&
-        *final_dist < collision_constraint_->min_distance - kCollisionTolerance) {
+    // Only the comparison matters here: skip pairs the broadphase certifies
+    // farther than the margin instead of an exact scan of every pair.
+    if (collision_distance_below(
+            q, collision_constraint_->min_distance - kCollisionTolerance)) {
       recovery_inside_collision_margin = true;
     }
   }
