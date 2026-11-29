@@ -270,3 +270,89 @@ def test_composes_with_elastic_band(tmp_path):
     assert min(clearances) >= _MIN_DISTANCE - 1e-6
     assert task.solve_mode == eik.TaskSolveMode.CERTIFIED_BEND
     assert _tool_error(robot, trace[-1]) < 5e-3
+
+
+def _make_solver_with_workers(tmp_path, workers, **config):
+    robot, solver, task = _make_solver(tmp_path)
+    solver.configure_certified_bend(**config)
+    if workers:
+        solver.set_certified_bend_workers([_make_solver(tmp_path)[1] for _ in range(workers)])
+    assert solver.certified_bend_worker_count() == workers
+    return robot, solver
+
+
+def _bend_trace(tmp_path, workers, ticks=200, **config):
+    robot, solver = _make_solver_with_workers(tmp_path, workers, **config)
+    trace, results = _rollout(solver, _options(eik.TaskSolveMode.CERTIFIED_BEND), ticks)
+    return robot, trace, results
+
+
+def test_threaded_workers_match_inline_workers_exactly(tmp_path):
+    for delay in (0, 15):
+        _, threaded, _ = _bend_trace(tmp_path, 3, commit_delay_ticks=delay, parallel=True)
+        _, inline, _ = _bend_trace(tmp_path, 3, commit_delay_ticks=delay, parallel=False)
+        assert np.array_equal(threaded, inline)
+
+
+def test_synchronous_workers_reach_goal_like_sequential_search(tmp_path):
+    robot, sequential, seq_results = _bend_trace(tmp_path, 0)
+    _, workers, worker_results = _bend_trace(tmp_path, 2, parallel=True)
+    assert any(r.certified_bend_certificate_ok for r in seq_results)
+    assert any(r.certified_bend_certificate_ok for r in worker_results)
+    assert _tool_error(robot, workers[-1]) < 5e-3
+    assert _tool_error(robot, sequential[-1]) < 5e-3
+
+
+def test_async_commit_delay_keeps_scale_until_commit(tmp_path):
+    delay = 12
+    robot, trace, results = _bend_trace(tmp_path, 2, commit_delay_ticks=delay, parallel=True)
+    pending = [k for k, r in enumerate(results) if r.certified_bend_search_pending]
+    commits = [k for k, r in enumerate(results) if r.certified_bend_certificate_ok]
+    assert pending and commits
+    assert commits[0] - pending[0] == delay
+    assert all(
+        not r.certified_bend_active for r in results[: commits[0] + 1]
+    ), "SCALE only until the commit tick"
+    assert max(r.certified_bend_delta for r in results) <= 0.2 + 1e-12
+    assert _tool_error(robot, trace[-1]) < 5e-3
+    assert min(solver_clear for solver_clear in _clearances(tmp_path, trace)) >= (
+        _MIN_DISTANCE - 1e-6
+    )
+
+
+def _clearances(tmp_path, trace):
+    _, solver, _ = _make_solver(tmp_path)
+    return [solver.evaluate_min_collision_distance(q) for q in trace]
+
+
+def test_zero_budget_with_workers_is_bit_identical_to_scale(tmp_path):
+    _, scale_solver, _ = _make_solver(tmp_path)
+    scale_q, _ = _rollout(scale_solver, _options(eik.TaskSolveMode.SCALE), 80)
+    _, solver = _make_solver_with_workers(tmp_path, 2, commit_delay_ticks=5)
+    bend_q, _ = _rollout(
+        solver,
+        _options(
+            eik.TaskSolveMode.CERTIFIED_BEND,
+            epsilon=0.0,
+            duration=0.0,
+            total_budget=0.0,
+        ),
+        80,
+    )
+    assert np.array_equal(scale_q, bend_q)
+
+
+def test_resetting_with_pending_search_is_safe(tmp_path):
+    _, solver = _make_solver_with_workers(tmp_path, 2, commit_delay_ticks=500, parallel=True)
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND)
+    q = _START_Q.copy()
+    pending = False
+    for _ in range(80):
+        result = solver.solve_position_step(q, _goal_pose(), "tool", options)
+        q = np.asarray(result.q_solution, dtype=float)
+        pending = pending or result.certified_bend_search_pending
+        if pending:
+            break
+    assert pending
+    solver.reset_certified_bend()
+    assert solver.certified_bend_is_expanded() is False
