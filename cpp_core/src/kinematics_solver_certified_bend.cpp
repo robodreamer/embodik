@@ -131,7 +131,8 @@ void KinematicsSolver::configure_certified_bend(double rollout_dt_scale,
                                                 int commit_delay_ticks,
                                                 bool early_stop, bool parallel,
                                                 int max_candidates,
-                                                bool rollout_stall_recovery) {
+                                                bool rollout_stall_recovery,
+                                                bool nonblocking_commit) {
   certified_bend_config_.rollout_dt_scale =
       std::isfinite(rollout_dt_scale) ? std::max(1.0, rollout_dt_scale) : 1.0;
   certified_bend_config_.commit_delay_ticks = std::max(0, commit_delay_ticks);
@@ -139,6 +140,7 @@ void KinematicsSolver::configure_certified_bend(double rollout_dt_scale,
   certified_bend_config_.parallel = parallel;
   certified_bend_config_.max_candidates = std::max(0, max_candidates);
   certified_bend_config_.rollout_stall_recovery = rollout_stall_recovery;
+  certified_bend_config_.nonblocking_commit = nonblocking_commit;
 }
 
 void KinematicsSolver::set_certified_bend_workers(
@@ -669,7 +671,20 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
     if (st.pending) {
       // Asynchronous certificate: SCALE keeps stepping until the commit tick.
       ++st.pending->waited;
-      if (st.pending->waited >= certified_bend_config_.commit_delay_ticks) {
+      const auto rollouts_ready = [](const CertifiedBendPending &pd) {
+        for (const auto &future : pd.futures) {
+          if (future.valid() && future.wait_for(std::chrono::seconds(0)) !=
+                                    std::future_status::ready) {
+            return false;
+          }
+        }
+        return true;
+      };
+      // nonblocking_commit never waits for unfinished rollouts: the commit
+      // slips to the first later tick on which they are done.
+      if (st.pending->waited >= certified_bend_config_.commit_delay_ticks &&
+          (!certified_bend_config_.nonblocking_commit ||
+           rollouts_ready(*st.pending))) {
         const auto t0 = std::chrono::steady_clock::now();
         const auto pending = st.pending;
         st.pending.reset();
