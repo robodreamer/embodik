@@ -621,6 +621,15 @@ NB_MODULE(_embodik_impl, m) {
               &eik::PositionStepOptions::primary_allow_min_error_fallback,
               "Re-run solve_position_step once in MIN_ERROR when SCALE collapses "
               "under active constraints")
+      .def_rw("bend_epsilon", &eik::PositionStepOptions::bend_epsilon,
+              "CERTIFIED_BEND budget (experimental): max regression (m)")
+      .def_rw("bend_duration", &eik::PositionStepOptions::bend_duration,
+              "CERTIFIED_BEND budget (experimental): max bend duration (s)")
+      .def_rw("bend_total_budget",
+              &eik::PositionStepOptions::bend_total_budget,
+              "CERTIFIED_BEND budget (experimental): regression integral (m*s)")
+      .def_rw("bend_horizon", &eik::PositionStepOptions::bend_horizon,
+              "CERTIFIED_BEND (experimental): certificate horizon (s)")
       .def_rw("allow_best_effort_posture_retry",
               &eik::PositionStepOptions::allow_best_effort_posture_retry,
               "Retry a rejected unchanged velocity step with lower posture-only "
@@ -871,6 +880,22 @@ NB_MODULE(_embodik_impl, m) {
               &eik::PositionIKResult::stall_escape_count)
       .def_ro("position_step_hold_active",
               &eik::PositionIKResult::position_step_hold_active)
+      .def_ro("certified_bend_enabled",
+              &eik::PositionIKResult::certified_bend_enabled)
+      .def_ro("certified_bend_active",
+              &eik::PositionIKResult::certified_bend_active)
+      .def_ro("certified_bend_delta",
+              &eik::PositionIKResult::certified_bend_delta)
+      .def_ro("certified_bend_certificate_ok",
+              &eik::PositionIKResult::certified_bend_certificate_ok)
+      .def_ro("certified_bend_aborted",
+              &eik::PositionIKResult::certified_bend_aborted)
+      .def_ro("certified_bend_abort_reason",
+              &eik::PositionIKResult::certified_bend_abort_reason)
+      .def_ro("certified_bend_candidates_evaluated",
+              &eik::PositionIKResult::certified_bend_candidates_evaluated)
+      .def_ro("certified_bend_budget_used",
+              &eik::PositionIKResult::certified_bend_budget_used)
       .def_prop_ro(
           "diagnostics",
           [](const eik::PositionIKResult &r) {

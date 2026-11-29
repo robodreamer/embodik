@@ -741,6 +741,24 @@ void bind_kinematics_solver(nb::module_ &m) {
            &KinematicsSolver::elastic_band_is_expanded,
            "Return True if any joint has nonzero expansion.")
 
+      // Certified bend (EXPERIMENTAL; see docs/certified_bend.md)
+      .def("certified_bend_enabled", &KinematicsSolver::certified_bend_enabled,
+           "Return True if a task requests CERTIFIED_BEND with a nonzero "
+           "budget.")
+      .def("certified_bend_max_delta",
+           &KinematicsSolver::certified_bend_max_delta,
+           "Return the active bend's position-error regression above its "
+           "anchor (m); 0 when no bend is active.")
+      .def("certified_bend_is_expanded",
+           &KinematicsSolver::certified_bend_is_expanded,
+           "Return True while a committed bend is executing.")
+      .def("certified_bend_budget_used",
+           &KinematicsSolver::certified_bend_budget_used,
+           "Return the regression integral consumed toward the current goal "
+           "(m*s).")
+      .def("reset_certified_bend", &KinematicsSolver::reset_certified_bend,
+           "Clear certified-bend state and consumed budget.")
+
       // CoM support-polygon constraint
       .def(
           "configure_com_constraint",
