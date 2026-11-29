@@ -371,7 +371,7 @@ def run_episode(args):
             first = k
         commits += int(r.certified_bend_certificate_ok)
         aborts += int(r.certified_bend_aborted)
-        used = float(r.certified_bend_budget_used)
+        used = max(used, float(r.certified_bend_budget_used))
     pe_a, ms_a = np.asarray(pe), np.asarray(ms)
     success = bool(pe_a[-1] < POS_TOL and oe[-1] < ORI_TOL)
     stall = (not success) and abs(pe_a[-1] - pe_a[-101]) < 0.002

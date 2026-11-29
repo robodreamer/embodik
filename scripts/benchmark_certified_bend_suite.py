@@ -89,7 +89,7 @@ def run_episode(args):
             if r.certified_bend_aborted:
                 aborts += 1
                 reasons.append(r.certified_bend_abort_reason)
-            used = float(r.certified_bend_budget_used)
+            used = max(used, float(r.certified_bend_budget_used))
     pe_a, ms_a = np.asarray(pe), np.asarray(ms)
     success = bool(pe_a[-1] < b.POS_TOL and oe[-1] < b.ORI_TOL)
     window = int(round(1.0 / b.DT))
@@ -130,7 +130,7 @@ def pctl(xs, q):
 def summarize(rows, methods):
     lines = [
         "| Method | n | Success | Stall | Time to goal s (median, successes) | Max primary regression m (max / median) | "
-        "Min clearance m | Hard violations (clear / joint / vel ticks) | Latency ms p50 / p99 / max | Bends committed / aborted | Budget used (mean) |",
+        "Min clearance m | Hard violations (clear / joint / vel ticks) | Latency ms p50 / p99 / max | Bends committed / aborted | Budget used (mean of max) |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for m in methods:
