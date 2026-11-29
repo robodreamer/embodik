@@ -15,7 +15,9 @@
 // step, so they are never relaxed. With a zero budget the mode is SCALE.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <future>
 #include <limits>
 
 #include <pinocchio/algorithm/frames.hpp>
@@ -125,6 +127,35 @@ double KinematicsSolver::certified_bend_budget_used() const {
 
 void KinematicsSolver::reset_certified_bend() { certified_bend_state_.reset(); }
 
+void KinematicsSolver::configure_certified_bend(double rollout_dt_scale,
+                                                int commit_delay_ticks,
+                                                bool early_stop, bool parallel,
+                                                int max_candidates,
+                                                bool rollout_stall_recovery) {
+  certified_bend_config_.rollout_dt_scale =
+      std::isfinite(rollout_dt_scale) ? std::max(1.0, rollout_dt_scale) : 1.0;
+  certified_bend_config_.commit_delay_ticks = std::max(0, commit_delay_ticks);
+  certified_bend_config_.early_stop = early_stop;
+  certified_bend_config_.parallel = parallel;
+  certified_bend_config_.max_candidates = std::max(0, max_candidates);
+  certified_bend_config_.rollout_stall_recovery = rollout_stall_recovery;
+}
+
+void KinematicsSolver::set_certified_bend_workers(
+    std::vector<std::shared_ptr<KinematicsSolver>> workers) {
+  certified_bend_state_.reset(); // joins any pending certificate first
+  certified_bend_workers_.clear();
+  for (auto &worker : workers) {
+    if (worker && worker.get() != this) {
+      certified_bend_workers_.push_back(std::move(worker));
+    }
+  }
+}
+
+std::size_t KinematicsSolver::certified_bend_worker_count() const {
+  return certified_bend_workers_.size();
+}
+
 // ---------------------------------------------------------------------------
 // Public solve_position_step() wrappers
 // ---------------------------------------------------------------------------
@@ -154,8 +185,11 @@ PositionIKResult KinematicsSolver::solve_position_step(
   }
   return solve_position_step_certified_bend(
       current_q, frame_task_name, target_pose, effective,
-      [&](const Eigen::VectorXd &q, const Eigen::Matrix4d &pose) {
-        return solve_position_step_entry(q, pose, frame_task_name, effective);
+      [frame_task_name](KinematicsSolver &solver, const Eigen::VectorXd &q,
+                        const Eigen::Matrix4d &pose,
+                        const PositionStepOptions &step_options) {
+        return solver.solve_position_step_entry(q, pose, frame_task_name,
+                                                step_options);
       });
 }
 
@@ -191,10 +225,12 @@ PositionIKResult KinematicsSolver::solve_position_step(
   return solve_position_step_certified_bend(
       current_q, targets[bend_index].task_name,
       targets[bend_index].target_pose, effective,
-      [&](const Eigen::VectorXd &q, const Eigen::Matrix4d &pose) {
+      [targets, bend_index](KinematicsSolver &solver, const Eigen::VectorXd &q,
+                            const Eigen::Matrix4d &pose,
+                            const PositionStepOptions &step_options) {
         std::vector<TaskTarget> bent_targets = targets;
         bent_targets[bend_index].target_pose = pose;
-        return solve_position_step_entry(q, bent_targets, effective);
+        return solver.solve_position_step_entry(q, bent_targets, step_options);
       });
 }
 
@@ -309,11 +345,177 @@ KinematicsSolver::certified_bend_candidates(const Eigen::Vector3d &position,
   return plans;
 }
 
-template <typename StepFn>
+// A search whose rollouts run (or ran) on worker threads. The destructor
+// waits for them, so resetting the controller never leaves a thread running.
+struct KinematicsSolver::CertifiedBendPending {
+  std::vector<CertifiedBendPlan> plans;
+  std::vector<CertifiedBendRolloutOutcome> outcomes;
+  std::vector<std::future<void>> futures;
+  CertifiedBendRolloutSpec spec;
+  CertifiedBendStepFn step;
+  Eigen::VectorXd q0;
+  Eigen::Vector3d position = Eigen::Vector3d::Zero();
+  std::shared_ptr<CertifiedBendSnapshot> launch_state; // main solver at launch
+  int waited = 0;
+  bool joined = false;
+  bool deferred = false; // run lazily at the join (non-threaded async)
+
+  ~CertifiedBendPending() {
+    for (auto &future : futures) {
+      if (future.valid()) {
+        future.wait();
+      }
+    }
+  }
+};
+
+KinematicsSolver::CertifiedBendRolloutOutcome
+KinematicsSolver::run_certified_bend_rollout(
+    const CertifiedBendPlan &plan, const Eigen::VectorXd &q0,
+    const CertifiedBendRolloutSpec &spec, const CertifiedBendStepFn &step) {
+  const CertifiedBendModeScope scope(tasks_);
+  CertifiedBendRolloutOutcome outcome;
+  Eigen::VectorXd q = q0;
+  CertifiedBendCursor cursor;
+  double elapsed = 0.0;
+  double integral = 0.0;
+  double error = spec.anchor;
+  std::vector<double> errors;
+  const auto pose_at = [&](const Eigen::Vector3d &waypoint) {
+    Eigen::Matrix4d pose = spec.goal_pose;
+    pose.block<3, 1>(0, 3) = waypoint;
+    return pose;
+  };
+  int steps = 0;
+  for (; steps < spec.horizon_steps; ++steps) {
+    const Eigen::Vector3d waypoint = certified_bend_waypoint(
+        plan, cursor, certified_bend_frame_position(spec.frame, q),
+        spec.max_phase_steps);
+    const PositionIKResult r = step(*this, q, pose_at(waypoint), spec.options);
+    // A kCollisionViolated step holds q; it only costs rollout time.
+    if (r.status == SolverStatus::kInvalidInput ||
+        r.q_solution.size() != q.size()) {
+      return outcome;
+    }
+    q = r.q_solution;
+    error = (certified_bend_frame_position(spec.frame, q) - spec.goal).norm();
+    const double delta = std::max(0.0, error - spec.anchor);
+    if (!(delta <= spec.epsilon) ||
+        (elapsed + spec.tick > spec.duration && delta > 0.0) ||
+        integral + delta * spec.tick > spec.remaining) {
+      return outcome;
+    }
+    elapsed += spec.tick;
+    integral += delta * spec.tick;
+    errors.push_back(error);
+    const bool final_phase = cursor.phase + 1 >= plan.waypoints.size();
+
+    if (final_phase && error <= kGoalTolerance) {
+      ++steps;
+      break;
+    }
+    if (spec.early_stop && final_phase && errors.size() > kStallWindow &&
+        errors[errors.size() - 1 - kStallWindow] - error < kStallProgress) {
+      ++steps;
+      break; // on the last waypoint and no longer improving
+    }
+  }
+  outcome.feasible = true;
+  outcome.final_error = error;
+  outcome.integral = integral;
+  outcome.steps = steps;
+  return outcome;
+}
+
+std::shared_ptr<KinematicsSolver::CertifiedBendPending>
+KinematicsSolver::start_certified_bend_search(
+    std::vector<CertifiedBendPlan> plans, const Eigen::VectorXd &q0,
+    const Eigen::Vector3d &position, CertifiedBendRolloutSpec spec,
+    CertifiedBendStepFn step) {
+  auto pending = std::make_shared<CertifiedBendPending>();
+  pending->plans = std::move(plans);
+  pending->outcomes.resize(pending->plans.size());
+  pending->spec = std::move(spec);
+  pending->step = std::move(step);
+  pending->q0 = q0;
+  pending->position = position;
+  CertifiedBendPending *p = pending.get();
+
+  if (certified_bend_workers_.empty()) {
+    // Sequential on this solver; its state is restored after every rollout.
+    const auto snapshot = capture_certified_bend_snapshot();
+    for (std::size_t i = 0; i < p->plans.size(); ++i) {
+      p->outcomes[i] =
+          run_certified_bend_rollout(p->plans[i], p->q0, p->spec, p->step);
+      restore_certified_bend_snapshot(*snapshot);
+    }
+    pending->joined = true;
+    return pending;
+  }
+
+  // Workers start every rollout from this solver's state at the launch tick
+  // (stall handler, merit windows, previous velocity, collision caches).
+  pending->launch_state = capture_certified_bend_snapshot();
+  if (!certified_bend_config_.parallel &&
+      certified_bend_config_.commit_delay_ticks > 0) {
+    pending->deferred = true; // same results as threads, computed at the join
+    return pending;
+  }
+  const std::size_t workers =
+      std::min(certified_bend_workers_.size(), p->plans.size());
+  for (std::size_t w = 0; w < workers; ++w) {
+    if (certified_bend_config_.parallel) {
+      pending->futures.push_back(std::async(
+          std::launch::async, &KinematicsSolver::run_certified_bend_worker_share,
+          certified_bend_workers_[w], p, w, workers));
+    } else {
+      run_certified_bend_worker_share(certified_bend_workers_[w], p, w,
+                                      workers);
+    }
+  }
+  pending->joined = pending->futures.empty();
+  return pending;
+}
+
+void KinematicsSolver::run_certified_bend_worker_share(
+    const std::shared_ptr<KinematicsSolver> &worker,
+    CertifiedBendPending *pending, std::size_t index, std::size_t stride) {
+  // Re-point the snapshot's task entries at this worker's own tasks.
+  CertifiedBendSnapshot local = *pending->launch_state;
+  for (auto &state : local.position_step.task_states) {
+    state.task = state.task != nullptr
+                     ? worker->get_task(state.task->getName()).get()
+                     : nullptr;
+  }
+  for (std::size_t i = index; i < pending->plans.size(); i += stride) {
+    worker->restore_certified_bend_snapshot(local); // identical start state
+    pending->outcomes[i] = worker->run_certified_bend_rollout(
+        pending->plans[i], pending->q0, pending->spec, pending->step);
+  }
+}
+
+void KinematicsSolver::finish_certified_bend_search(
+    CertifiedBendPending &pending) {
+  if (pending.deferred) {
+    pending.deferred = false;
+    const std::size_t workers =
+        std::min(certified_bend_workers_.size(), pending.plans.size());
+    for (std::size_t w = 0; w < workers; ++w) {
+      run_certified_bend_worker_share(certified_bend_workers_[w], &pending, w,
+                                      workers);
+    }
+  }
+  for (auto &future : pending.futures) {
+    future.get(); // rethrows a worker exception
+  }
+  pending.futures.clear();
+  pending.joined = true;
+}
+
 PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
     const Eigen::VectorXd &current_q, const std::string &task_name,
     const Eigen::Matrix4d &goal_pose, const PositionStepOptions &options,
-    StepFn &&step) {
+    const CertifiedBendStepFn &step) {
   const auto task = std::dynamic_pointer_cast<FrameTask>(get_task(task_name));
   const CertifiedBendBudget budget{
       task->getBendEpsilon(), task->getBendDuration(),
@@ -342,11 +544,77 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
   const auto error_at = [&](const Eigen::VectorXd &q) {
     return (certified_bend_frame_position(frame, q) - goal).norm();
   };
+  const auto step_here = [&](const Eigen::VectorXd &q,
+                             const Eigen::Matrix4d &pose) {
+    return step(*this, q, pose, options);
+  };
 
   PositionIKResult result;
   int candidates_evaluated = 0;
   bool certificate_ok = false;
   std::string abort_reason;
+  double search_ms = 0.0;
+  const auto elapsed_ms = [](std::chrono::steady_clock::time_point since) {
+    return std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - since)
+        .count();
+  };
+
+  // Keeps the best certified plan (not the direct continuation, index 0) and
+  // holds it until it completes or the monitor aborts it.
+  const auto commit_best = [&](CertifiedBendPending &pending, double anchor,
+                               const std::vector<CertifiedBendRolloutOutcome>
+                                   &outcomes) {
+    struct Score {
+      bool certified = false;
+      long band = 0;
+      double integral = 0.0;
+      int steps = 0;
+    };
+    const auto better = [](const Score &a, const Score &b) {
+      if (a.certified != b.certified) {
+        return a.certified;
+      }
+      if (a.band != b.band) {
+        return a.band < b.band;
+      }
+      if (a.integral != b.integral) {
+        return a.integral < b.integral;
+      }
+      return a.steps < b.steps;
+    };
+    std::optional<Score> best;
+    std::size_t best_index = 0;
+    for (std::size_t i = 0; i < outcomes.size(); ++i) {
+      if (!outcomes[i].feasible) {
+        continue;
+      }
+      Score score;
+      score.band = error_band(outcomes[i].final_error);
+      score.certified = score.band < error_band(anchor);
+      score.integral = outcomes[i].integral;
+      score.steps = outcomes[i].steps;
+      if (!best || better(score, *best)) {
+        best = score;
+        best_index = i;
+      }
+    }
+    candidates_evaluated = static_cast<int>(outcomes.size());
+    if (best && best->certified && best_index != 0) {
+      certificate_ok = true;
+      st.failed_searches = 0;
+      st.active = true;
+      st.anchor = anchor;
+      st.elapsed = 0.0;
+      st.integral = 0.0;
+      st.last_delta = 0.0;
+      st.plan = pending.plans[best_index];
+      st.phase = 0;
+      st.phase_steps = 0;
+    } else {
+      ++st.failed_searches;
+    }
+  };
 
   if (st.active) {
     // Runtime monitor: step toward the committed waypoint, keep it only if
@@ -356,7 +624,7 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
         st.plan, cursor, certified_bend_frame_position(frame, current_q),
         max_phase_steps);
     const auto snapshot = capture_certified_bend_snapshot();
-    PositionIKResult bent = step(current_q, pose_at(waypoint));
+    PositionIKResult bent = step_here(current_q, pose_at(waypoint));
     const double delta = std::max(0.0, error_at(bent.q_solution) - st.anchor);
     if (!(delta <= budget.epsilon)) {
       abort_reason = "epsilon";
@@ -381,14 +649,14 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
       }
     } else {
       restore_certified_bend_snapshot(*snapshot);
-      result = step(current_q, goal_pose);
+      result = step_here(current_q, goal_pose);
       st.active = false;
       st.last_delta = 0.0;
       st.recent_errors.clear();
       st.search_cooldown = static_cast<int>(kStallWindow);
     }
   } else {
-    result = step(current_q, goal_pose);
+    result = step_here(current_q, goal_pose);
     const double error = error_at(result.q_solution);
     st.recent_errors.push_back(error);
     if (st.recent_errors.size() > kStallWindow + 1) {
@@ -397,113 +665,85 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
     if (st.search_cooldown > 0) {
       --st.search_cooldown;
     }
-    const double remaining = budget.total_budget - st.budget_used;
-    const bool stalled = st.recent_errors.size() > kStallWindow &&
-                         st.recent_errors.front() - error < kStallProgress &&
-                         error > kGoalTolerance;
-    // kCollisionViolated is a safe hold of the input q, i.e. a stall.
-    if (stalled && st.search_cooldown == 0 && remaining > 0.0 &&
-        std::isfinite(error) && result.status != SolverStatus::kInvalidInput) {
-      // Certificate: sequential short-horizon rollouts from the post-step
-      // state, each restored afterwards.
-      st.recent_errors.clear();
-      // Back off exponentially after searches that certify nothing.
-      st.search_cooldown = static_cast<int>(kStallWindow)
-                           << std::min(st.failed_searches, kMaxSearchBackoff);
-      const double anchor = error;
-      const Eigen::VectorXd q0 = result.q_solution;
-      const auto snapshot = capture_certified_bend_snapshot();
-      const auto plans = certified_bend_candidates(
-          certified_bend_frame_position(frame, q0), goal, anchor,
-          budget.epsilon);
 
-      struct Score {
-        bool certified = false;
-        long band = 0;
-        double integral = 0.0;
-        int steps = 0;
-      };
-      const auto better = [](const Score &a, const Score &b) {
-        if (a.certified != b.certified) {
-          return a.certified;
+    if (st.pending) {
+      // Asynchronous certificate: SCALE keeps stepping until the commit tick.
+      ++st.pending->waited;
+      if (st.pending->waited >= certified_bend_config_.commit_delay_ticks) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto pending = st.pending;
+        st.pending.reset();
+        finish_certified_bend_search(*pending);
+        // A certificate is only valid from the state it was rolled out from.
+        const bool stale =
+            (certified_bend_frame_position(frame, current_q) - pending->position)
+                .norm() > kWaypointTolerance / 4.0;
+        if (stale) {
+          ++st.failed_searches;
+        } else {
+          commit_best(*pending, st.pending_anchor, pending->outcomes);
         }
-        if (a.band != b.band) {
-          return a.band < b.band;
-        }
-        if (a.integral != b.integral) {
-          return a.integral < b.integral;
-        }
-        return a.steps < b.steps;
-      };
-
-      std::optional<Score> best;
-      std::size_t best_index = 0;
-      for (std::size_t i = 0; i < plans.size(); ++i) {
-        ++candidates_evaluated;
-        Eigen::VectorXd q = q0;
-        CertifiedBendCursor cursor;
-        double elapsed = 0.0;
-        double integral = 0.0;
-        double rollout_error = anchor;
-        bool feasible = true;
-        int steps = 0;
-        for (; steps < horizon_steps; ++steps) {
-          const Eigen::Vector3d waypoint = certified_bend_waypoint(
-              plans[i], cursor, certified_bend_frame_position(frame, q),
-              max_phase_steps);
-          PositionIKResult r = step(q, pose_at(waypoint));
-          // A kCollisionViolated step holds q; it only costs rollout time.
-          if (r.status == SolverStatus::kInvalidInput ||
-              r.q_solution.size() != q.size()) {
-            feasible = false;
-            break;
-          }
-          q = r.q_solution;
-          rollout_error = error_at(q);
-          const double delta = std::max(0.0, rollout_error - anchor);
-          if (!(delta <= budget.epsilon) ||
-              (elapsed + tick > budget.duration && delta > 0.0) ||
-              integral + delta * tick > remaining) {
-            feasible = false;
-            break;
-          }
-          elapsed += tick;
-          integral += delta * tick;
-          if (cursor.phase + 1 >= plans[i].waypoints.size() &&
-              rollout_error <= kGoalTolerance) {
-            ++steps;
-            break;
-          }
-        }
-        restore_certified_bend_snapshot(*snapshot);
-        if (!feasible) {
-          continue;
-        }
-        Score score;
-        score.band = error_band(rollout_error);
-        score.certified = score.band < error_band(anchor);
-        score.integral = integral;
-        score.steps = steps;
-        if (!best || better(score, *best)) {
-          best = score;
-          best_index = i;
-        }
+        search_ms += elapsed_ms(t0);
       }
-      // Commit only a certified detour that beats the direct continuation
-      // (plan 0); held until it completes or the monitor aborts it.
-      if (best && best->certified && best_index != 0) {
-        certificate_ok = true;
-        st.failed_searches = 0;
-        st.active = true;
-        st.anchor = anchor;
-        st.elapsed = 0.0;
-        st.integral = 0.0;
-        st.last_delta = 0.0;
-        st.plan = plans[best_index];
-        st.phase = 0;
-        st.phase_steps = 0;
-      } else {
-        ++st.failed_searches;
+    } else {
+      const double remaining = budget.total_budget - st.budget_used;
+      const bool stalled = st.recent_errors.size() > kStallWindow &&
+                           st.recent_errors.front() - error < kStallProgress &&
+                           error > kGoalTolerance;
+      // kCollisionViolated is a safe hold of the input q, i.e. a stall.
+      if (stalled && st.search_cooldown == 0 && remaining > 0.0 &&
+          std::isfinite(error) && result.status != SolverStatus::kInvalidInput) {
+        const auto t0 = std::chrono::steady_clock::now();
+        st.recent_errors.clear();
+        // Back off exponentially after searches that certify nothing.
+        st.search_cooldown = static_cast<int>(kStallWindow)
+                             << std::min(st.failed_searches, kMaxSearchBackoff);
+        const double anchor = error;
+        const Eigen::VectorXd q0 = result.q_solution;
+        const Eigen::Vector3d position = certified_bend_frame_position(frame, q0);
+        auto plans = certified_bend_candidates(position, goal, anchor,
+                                               budget.epsilon);
+        if (certified_bend_config_.max_candidates > 0 &&
+            plans.size() >
+                static_cast<std::size_t>(certified_bend_config_.max_candidates)) {
+          plans.resize(certified_bend_config_.max_candidates);
+        }
+
+        const double scale = certified_bend_config_.rollout_dt_scale;
+        CertifiedBendRolloutSpec spec;
+        spec.frame = frame;
+        spec.goal = goal;
+        spec.goal_pose = goal_pose;
+        spec.options = options;
+        // Coarser rollouts run several inner iterations per call; an explicit
+        // dt would change some step code paths.
+        spec.options.max_steps =
+            std::max(1, options.max_steps) * std::max(1, static_cast<int>(std::lround(scale)));
+        spec.anchor = anchor;
+        spec.remaining = remaining;
+        spec.epsilon = budget.epsilon;
+        spec.duration = budget.duration;
+        spec.tick = position_step_tick(spec.options, dt_);
+        spec.horizon_steps = std::clamp(
+            static_cast<int>(std::ceil(budget.horizon / spec.tick)), 1,
+            kMaxHorizonSteps);
+        spec.max_phase_steps = std::max(5, spec.horizon_steps / 2);
+        spec.early_stop = certified_bend_config_.early_stop;
+        spec.options.stall_recovery =
+            options.stall_recovery && certified_bend_config_.rollout_stall_recovery;
+
+        auto pending = start_certified_bend_search(
+            std::move(plans), q0, position, std::move(spec), step);
+        const bool async = !certified_bend_workers_.empty() &&
+                           certified_bend_config_.commit_delay_ticks > 0;
+        if (async) {
+          st.pending = pending;
+          st.pending_anchor = anchor;
+        } else {
+          finish_certified_bend_search(*pending);
+          commit_best(*pending, anchor, pending->outcomes);
+        }
+        search_ms += elapsed_ms(t0);
       }
     }
   }
@@ -514,6 +754,8 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
   result.certified_bend_abort_reason = abort_reason;
   result.certified_bend_candidates_evaluated = candidates_evaluated;
   result.certified_bend_budget_used = st.budget_used;
+  result.certified_bend_search_pending = st.pending != nullptr;
+  result.certified_bend_search_time_ms = search_ms;
   return result;
 }
 

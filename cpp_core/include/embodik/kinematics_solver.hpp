@@ -1036,6 +1036,35 @@ public:
   /// Clear bend state (active bend, stall history and consumed budget).
   void reset_certified_bend();
 
+  /// Tuning for the bend certificate (EXPERIMENTAL).
+  ///  - rollout_dt_scale (>= 1, rounded): candidate rollouts take that many
+  ///    inner iterations per step (max_steps), i.e. proportionally fewer calls
+  ///    per horizon.
+  ///  - commit_delay_ticks: with workers set and > 0, the certificate runs on
+  ///    worker threads while SCALE keeps stepping, and is committed exactly this
+  ///    many ticks after the stall was detected (deterministic; blocks only if
+  ///    the rollouts are not finished by then). 0 joins in the same tick.
+  ///  - early_stop: end a rollout once it is on its final waypoint and stuck.
+  ///  - parallel: run worker rollouts on threads (false runs them inline at
+  ///    the commit tick, with identical results).
+  ///  - max_candidates (> 0): keep only the first N candidate plans.
+  ///  - rollout_stall_recovery: keep the step's stall recovery on in rollouts
+  ///    (faithful to execution, but several times slower per rollout step).
+  void configure_certified_bend(double rollout_dt_scale = 1.0,
+                                int commit_delay_ticks = 0,
+                                bool early_stop = false, bool parallel = true,
+                                int max_candidates = 0,
+                                bool rollout_stall_recovery = true);
+
+  /// Solvers used to run certificate rollouts concurrently. Each worker must be
+  /// built like this solver (same robot model copy, task names, collision and
+  /// limit configuration) and must not be used elsewhere; every rollout starts
+  /// from a copy of this solver's position-step state at the stall tick. With no workers, rollouts run
+  /// sequentially on this solver and restore its state.
+  void set_certified_bend_workers(
+      std::vector<std::shared_ptr<KinematicsSolver>> workers);
+  std::size_t certified_bend_worker_count() const;
+
   /**
    * @brief Configure a CoM support-polygon constraint (inequality).
    *
@@ -1571,6 +1600,7 @@ private:
     std::vector<Eigen::Vector3d> waypoints;
   };
 
+  struct CertifiedBendPending;
   struct CertifiedBendState {
     std::string task_name;
     Eigen::Vector3d goal_position = Eigen::Vector3d::Zero();
@@ -1578,6 +1608,7 @@ private:
     std::vector<double> recent_errors;
     int search_cooldown = 0;
     int failed_searches = 0;
+    double pending_anchor = 0.0;
     double budget_used = 0.0;
     bool active = false;
     double anchor = 0.0;
@@ -1587,6 +1618,7 @@ private:
     CertifiedBendPlan plan;
     std::size_t phase = 0;
     int phase_steps = 0;
+    std::shared_ptr<CertifiedBendPending> pending;
   };
 
   /// Execution/rollout cursor over a plan (shared so rollouts and execution
@@ -1609,11 +1641,57 @@ private:
     double horizon = 0.0;
   };
 
-  template <typename StepFn>
+  /// One solve_position_step_entry() call on the given solver with the bent
+  /// task retargeted to `pose` (value-captured so rollouts can run on threads).
+  using CertifiedBendStepFn = std::function<PositionIKResult(
+      KinematicsSolver &, const Eigen::VectorXd &, const Eigen::Matrix4d &,
+      const PositionStepOptions &)>;
+
+  struct CertifiedBendRolloutSpec {
+    std::string frame;
+    Eigen::Vector3d goal = Eigen::Vector3d::Zero();
+    Eigen::Matrix4d goal_pose = Eigen::Matrix4d::Identity();
+    PositionStepOptions options; // rollout options (scaled dt)
+    double anchor = 0.0;
+    double remaining = 0.0;
+    double epsilon = 0.0;
+    double duration = 0.0;
+    double tick = 0.0; // seconds per rollout step
+    int horizon_steps = 1;
+    int max_phase_steps = 5;
+    bool early_stop = true;
+  };
+  struct CertifiedBendRolloutOutcome {
+    bool feasible = false;
+    double final_error = std::numeric_limits<double>::infinity();
+    double integral = 0.0;
+    int steps = 0;
+  };
+  struct CertifiedBendConfig {
+    double rollout_dt_scale = 1.0;
+    int commit_delay_ticks = 0;
+    bool early_stop = false;
+    bool parallel = true;
+    int max_candidates = 0;
+    bool rollout_stall_recovery = true;
+  };
+
   PositionIKResult solve_position_step_certified_bend(
       const Eigen::VectorXd &current_q, const std::string &task_name,
       const Eigen::Matrix4d &goal_pose, const PositionStepOptions &options,
-      StepFn &&step);
+      const CertifiedBendStepFn &step);
+  /// Rolls one candidate plan out on this solver (worker or main).
+  CertifiedBendRolloutOutcome run_certified_bend_rollout(
+      const CertifiedBendPlan &plan, const Eigen::VectorXd &q0,
+      const CertifiedBendRolloutSpec &spec, const CertifiedBendStepFn &step);
+  std::shared_ptr<CertifiedBendPending> start_certified_bend_search(
+      std::vector<CertifiedBendPlan> plans, const Eigen::VectorXd &q0,
+      const Eigen::Vector3d &position, CertifiedBendRolloutSpec spec,
+      CertifiedBendStepFn step);
+  void finish_certified_bend_search(CertifiedBendPending &pending);
+  static void run_certified_bend_worker_share(
+      const std::shared_ptr<KinematicsSolver> &worker,
+      CertifiedBendPending *pending, std::size_t index, std::size_t stride);
   Eigen::Vector3d certified_bend_frame_position(const std::string &frame_name,
                                                 const Eigen::VectorXd &q);
   Eigen::Vector3d certified_bend_waypoint(const CertifiedBendPlan &plan,
@@ -1624,6 +1702,8 @@ private:
       const Eigen::Vector3d &position, const Eigen::Vector3d &goal,
       double anchor, double epsilon) const;
 
+  CertifiedBendConfig certified_bend_config_;
+  std::vector<std::shared_ptr<KinematicsSolver>> certified_bend_workers_;
   std::optional<CertifiedBendState> certified_bend_state_;
   std::unique_ptr<pinocchio::Data> certified_bend_fk_data_;
   /// Immutable outer-command corridor, independent of movable diagnostic captures.

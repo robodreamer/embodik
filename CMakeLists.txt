@@ -155,9 +155,11 @@ target_include_directories(embodik_core PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
+find_package(Threads REQUIRED)
 target_link_libraries(embodik_core PUBLIC
     Eigen3::Eigen
     pinocchio::pinocchio
+    Threads::Threads
 )
 
 if(EMBODIK_ENABLE_IPO AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")

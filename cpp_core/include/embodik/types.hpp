@@ -773,6 +773,10 @@ struct PositionIKResult : public VelocitySolverResult {
   int certified_bend_candidates_evaluated = 0;
   /// Integral regression budget consumed toward the current goal (m*s).
   double certified_bend_budget_used = 0.0;
+  /// True while an asynchronous certificate is still running on workers.
+  bool certified_bend_search_pending = false;
+  /// Wall time spent launching, joining and committing certificates (ms).
+  double certified_bend_search_time_ms = 0.0;
 };
 
 /// Lightweight, derived bundle of diagnostics from a PositionIKResult.

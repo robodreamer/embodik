@@ -758,6 +758,18 @@ void bind_kinematics_solver(nb::module_ &m) {
            "(m*s).")
       .def("reset_certified_bend", &KinematicsSolver::reset_certified_bend,
            "Clear certified-bend state and consumed budget.")
+      .def("configure_certified_bend", &KinematicsSolver::configure_certified_bend,
+           nb::arg("rollout_dt_scale") = 1.0, nb::arg("commit_delay_ticks") = 0,
+           nb::arg("early_stop") = false, nb::arg("parallel") = true,
+           nb::arg("max_candidates") = 0, nb::arg("rollout_stall_recovery") = true,
+           "Tune the certificate: coarser rollout dt, asynchronous commit "
+           "delay (with workers), early stop, threaded workers, candidate cap.")
+      .def("set_certified_bend_workers",
+           &KinematicsSolver::set_certified_bend_workers, nb::arg("workers"),
+           "Solvers (built like this one) that run certificate rollouts "
+           "concurrently; none means sequential rollouts on this solver.")
+      .def("certified_bend_worker_count",
+           &KinematicsSolver::certified_bend_worker_count)
 
       // CoM support-polygon constraint
       .def(
