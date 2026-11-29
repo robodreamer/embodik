@@ -764,6 +764,15 @@ void bind_kinematics_solver(nb::module_ &m) {
            nb::arg("max_candidates") = 0, nb::arg("rollout_stall_recovery") = true, nb::arg("nonblocking_commit") = false,
            "Tune the certificate: coarser rollout dt, asynchronous commit "
            "delay (with workers), early stop, threaded workers, candidate cap.")
+      .def("set_certified_bend_accept_first",
+           &KinematicsSolver::set_certified_bend_accept_first, nb::arg("enable"),
+           "Heuristic: the first rollout reaching the goal band ends the "
+           "search (default off).")
+      .def("set_certified_bend_plan_priority",
+           &KinematicsSolver::set_certified_bend_plan_priority,
+           nb::arg("indices"),
+           "Candidate plan indices rolled out first (after the direct "
+           "continuation). Changes only the run order, not the selection.")
       .def("set_certified_bend_pruning",
            &KinematicsSolver::set_certified_bend_pruning, nb::arg("enable"),
            "Exact branch-and-bound on the certificate search (default on): "

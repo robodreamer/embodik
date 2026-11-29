@@ -358,6 +358,7 @@ struct KinematicsSolver::CertifiedBendPending {
   Eigen::VectorXd q0;
   Eigen::Vector3d position = Eigen::Vector3d::Zero();
   std::shared_ptr<CertifiedBendSnapshot> launch_state; // main solver at launch
+  std::vector<std::size_t> order; // run order over plan indices
   int waited = 0;
   bool joined = false;
   bool deferred = false; // run lazily at the join (non-threaded async)
@@ -397,6 +398,7 @@ KinematicsSolver::run_certified_bend_rollout(
     // A kCollisionViolated step holds q; it only costs rollout time.
     if (r.status == SolverStatus::kInvalidInput ||
         r.q_solution.size() != q.size()) {
+      outcome.steps = steps + 1;
       return outcome;
     }
     q = r.q_solution;
@@ -405,12 +407,18 @@ KinematicsSolver::run_certified_bend_rollout(
     if (!(delta <= spec.epsilon) ||
         (elapsed + spec.tick > spec.duration && delta > 0.0) ||
         integral + delta * spec.tick > spec.remaining) {
+      outcome.steps = steps + 1;
       return outcome;
     }
     elapsed += spec.tick;
     integral += delta * spec.tick;
+    if (spec.stop_flag && spec.stop_flag->load(std::memory_order_relaxed)) {
+      outcome.steps = steps + 1;
+      return outcome; // another rollout already reached the goal band
+    }
     if (spec.prune_bound &&
         integral > spec.prune_bound->load(std::memory_order_relaxed)) {
+      outcome.steps = steps + 1;
       return outcome; // cannot beat a finished rollout in the best band
     }
     errors.push_back(error);
@@ -430,6 +438,9 @@ KinematicsSolver::run_certified_bend_rollout(
   outcome.final_error = error;
   outcome.integral = integral;
   outcome.steps = steps;
+  if (spec.stop_flag && error_band(error) < error_band(spec.anchor)) {
+    spec.stop_flag->store(true, std::memory_order_relaxed); // certified
+  }
   if (spec.prune_bound && error_band(error) == 0) {
     double seen = spec.prune_bound->load(std::memory_order_relaxed);
     while (integral < seen && !spec.prune_bound->compare_exchange_weak(
@@ -452,6 +463,32 @@ KinematicsSolver::start_certified_bend_search(
     pending->spec.prune_bound = std::make_shared<std::atomic<double>>(
         std::numeric_limits<double>::infinity());
   }
+  {
+    // Index 0 (the direct continuation) first, then the priority plans, then
+    // the rest in generation order. Outcomes stay indexed by plan, so the
+    // selection (and its tie-breaking) does not depend on the run order.
+    const std::size_t count = pending->plans.size();
+    std::vector<char> used(count, 0);
+    pending->order.reserve(count);
+    const auto take = [&](std::size_t index) {
+      if (index < count && !used[index]) {
+        used[index] = 1;
+        pending->order.push_back(index);
+      }
+    };
+    take(0);
+    for (const int index : certified_bend_config_.plan_priority) {
+      if (index > 0) {
+        take(static_cast<std::size_t>(index));
+      }
+    }
+    for (std::size_t index = 0; index < count; ++index) {
+      take(index);
+    }
+  }
+  if (certified_bend_config_.accept_first) {
+    pending->spec.stop_flag = std::make_shared<std::atomic<bool>>(false);
+  }
   pending->step = std::move(step);
   pending->q0 = q0;
   pending->position = position;
@@ -460,7 +497,7 @@ KinematicsSolver::start_certified_bend_search(
   if (certified_bend_workers_.empty()) {
     // Sequential on this solver; its state is restored after every rollout.
     const auto snapshot = capture_certified_bend_snapshot();
-    for (std::size_t i = 0; i < p->plans.size(); ++i) {
+    for (const std::size_t i : p->order) {
       p->outcomes[i] =
           run_certified_bend_rollout(p->plans[i], p->q0, p->spec, p->step);
       restore_certified_bend_snapshot(*snapshot);
@@ -567,6 +604,8 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
 
   PositionIKResult result;
   int candidates_evaluated = 0;
+  int selected_plan = -1;
+  long rollout_steps = 0;
   bool certificate_ok = false;
   std::string abort_reason;
   double search_ms = 0.0;
@@ -616,6 +655,11 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
       }
     }
     candidates_evaluated = static_cast<int>(outcomes.size());
+    rollout_steps = 0;
+    for (const auto &outcome : outcomes) {
+      rollout_steps += outcome.steps;
+    }
+    selected_plan = best ? static_cast<int>(best_index) : -1;
     if (best && best->certified && best_index != 0) {
       certificate_ok = true;
       st.failed_searches = 0;
@@ -782,6 +826,8 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
   result.certified_bend_aborted = !abort_reason.empty();
   result.certified_bend_abort_reason = abort_reason;
   result.certified_bend_candidates_evaluated = candidates_evaluated;
+  result.certified_bend_selected_plan = selected_plan;
+  result.certified_bend_rollout_steps = static_cast<int>(rollout_steps);
   result.certified_bend_budget_used = st.budget_used;
   result.certified_bend_search_pending = st.pending != nullptr;
   result.certified_bend_search_time_ms = search_ms;

@@ -1073,6 +1073,23 @@ public:
     certified_bend_config_.prune = enable;
   }
 
+  /// Candidate plan indices to roll out first (after the direct continuation).
+  /// Only the run order changes: with exact pruning a good first guess makes
+  /// the remaining rollouts stop early, and the selection is unchanged.
+  void set_certified_bend_plan_priority(std::vector<int> indices) {
+    certified_bend_config_.plan_priority = std::move(indices);
+  }
+
+  /// Heuristic early cutoff (default off): the first rollout that ends in a
+  /// lower error band than the stall anchor (a certified detour) ends the search
+  /// and the other rollouts stop. Combined with
+  /// set_certified_bend_plan_priority this runs only a couple of rollouts, but
+  /// the chosen detour is no longer the minimum-regression one. The commit is
+  /// still certified and monitored, so hard constraints are unaffected.
+  void set_certified_bend_accept_first(bool enable) {
+    certified_bend_config_.accept_first = enable;
+  }
+
   void set_certified_bend_workers(
       std::vector<std::shared_ptr<KinematicsSolver>> workers);
   std::size_t certified_bend_worker_count() const;
@@ -1682,6 +1699,8 @@ private:
     // Smallest integral of a finished rollout that reached the goal band;
     // rollouts that exceed it cannot be selected and stop early. Null = off.
     std::shared_ptr<std::atomic<double>> prune_bound;
+    // Set by the first certified rollout when accept_first is on.
+    std::shared_ptr<std::atomic<bool>> stop_flag;
   };
   struct CertifiedBendRolloutOutcome {
     bool feasible = false;
@@ -1698,6 +1717,8 @@ private:
     bool rollout_stall_recovery = true;
     bool nonblocking_commit = false;
     bool prune = true;
+    bool accept_first = false;
+    std::vector<int> plan_priority;
   };
 
   PositionIKResult solve_position_step_certified_bend(

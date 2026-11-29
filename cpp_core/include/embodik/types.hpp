@@ -771,6 +771,10 @@ struct PositionIKResult : public VelocitySolverResult {
   std::string certified_bend_abort_reason;
   /// Candidate rollouts evaluated on this step (0 when no search ran).
   int certified_bend_candidates_evaluated = 0;
+  /// Index of the best-scoring candidate plan of this step's search, -1 if none.
+  int certified_bend_selected_plan = -1;
+  /// Rollout steps spent by this step's search over all candidates.
+  int certified_bend_rollout_steps = 0;
   /// Integral regression budget consumed toward the current goal (m*s).
   double certified_bend_budget_used = 0.0;
   /// True while an asynchronous certificate is still running on workers.

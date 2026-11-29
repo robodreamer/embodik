@@ -894,6 +894,10 @@ NB_MODULE(_embodik_impl, m) {
               &eik::PositionIKResult::certified_bend_abort_reason)
       .def_ro("certified_bend_candidates_evaluated",
               &eik::PositionIKResult::certified_bend_candidates_evaluated)
+      .def_ro("certified_bend_selected_plan",
+              &eik::PositionIKResult::certified_bend_selected_plan)
+      .def_ro("certified_bend_rollout_steps",
+              &eik::PositionIKResult::certified_bend_rollout_steps)
       .def_ro("certified_bend_budget_used",
               &eik::PositionIKResult::certified_bend_budget_used)
       .def_ro("certified_bend_search_pending",
