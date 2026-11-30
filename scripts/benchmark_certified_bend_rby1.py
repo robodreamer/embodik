@@ -166,7 +166,7 @@ def make_scene(idx, family, rng, R):
     boxes = []
     pos = {}
     if family in ("shelf_var", "right_only_shelf"):
-        h = rng.uniform(0.95, 1.25)
+        h = rng.uniform(1.10, 1.35)
         x0 = rng.uniform(0.35, 0.50)
         depth = rng.uniform(0.30, 0.50)
         width = rng.uniform(0.7, 1.0)
@@ -193,7 +193,7 @@ def make_scene(idx, family, rng, R):
         )
         pos = {"ee_left_tip": (tx, ys, tz), "ee_right_tip": (tx, -ys, tz)}
     elif family == "narrow_shelf":
-        zc, gap = rng.uniform(0.95, 1.15), rng.uniform(0.28, 0.38)
+        zc, gap = rng.uniform(1.10, 1.30), rng.uniform(0.28, 0.38)
         x0, depth = rng.uniform(0.35, 0.45), rng.uniform(0.30, 0.45)
         boxes.append(
             dict(
@@ -284,8 +284,7 @@ def goal_exists(scene, n_seeds=10, iters=150, seed=0):
     o.primary_allow_min_error_fallback = True
     for s in range(n_seeds):
         q = S["q0"].copy() if s == 0 else np.clip(S["q0"] + rng.normal(0, 0.3, robot.nq), lo, hi)
-        robot.update_configuration(q)
-        if robot.compute_min_collision_distance() < MIN_DIST:
+        if solver.evaluate_min_collision_distance(q) < MIN_DIST:
             continue
         solver.reset_adaptive_state()
         for _ in range(iters):
@@ -294,7 +293,7 @@ def goal_exists(scene, n_seeds=10, iters=150, seed=0):
         if (
             pe < POS_TOL
             and oe < ORI_TOL
-            and robot.compute_min_collision_distance() >= MIN_DIST - 0.002
+            and solver.evaluate_min_collision_distance(q) >= MIN_DIST - 0.002
             and com_margin(robot, q, S["poly"]) >= 0
         ):
             return True
@@ -307,7 +306,10 @@ def build_one(args):
     S0 = make_solver(dict(boxes=[]))
     rp = ready_pose(S0)
     scene = make_scene(idx, family, rng, rp)
-    scene["feasible"] = bool(goal_exists(scene, seed=idx))
+    S = make_solver(scene)
+    # the ready pose must itself respect the collision margin (pairs the solver constrains)
+    scene["start_clearance"] = float(S["solver"].evaluate_min_collision_distance(S["q0"]))
+    scene["feasible"] = bool(scene["start_clearance"] >= MIN_DIST and goal_exists(scene, seed=idx))
     return scene
 
 
@@ -359,7 +361,8 @@ def run_episode(args):
         pe.append(p)
         oe.append(a)
         perhand.append(per)
-        d = float(mon.compute_min_collision_distance())
+        # clearance over the pairs the solver constrains (the raw model also holds adjacent-link overlaps)
+        d = float(Mn["solver"].evaluate_min_collision_distance(q))
         dmin.append(d)
         if d < MIN_DIST - 0.002:
             viol_clear += 1
