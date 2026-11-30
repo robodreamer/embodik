@@ -5,7 +5,7 @@ import sys
 import os
 
 # Add python directory to path (scripts/ is now in root, so go up one level)
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'python'))
 
 import numpy as np
 
@@ -17,7 +17,6 @@ print("=" * 60)
 print("\n1. Testing imports...")
 try:
     from embodik.utils import r2q, q2r, Rt, get_pose_error_vector
-
     print("   ✓ Successfully imported r2q, q2r, Rt, get_pose_error_vector")
 except ImportError as e:
     print(f"   ✗ Import failed: {e}")
@@ -33,13 +32,12 @@ try:
     print(f"   ✓ r2q works: {q}")
 
     # Test with order parameter
-    q_xyzs = r2q(R, order="xyzs")
+    q_xyzs = r2q(R, order='xyzs')
     assert np.allclose(q_xyzs, [0, 0, 0, 1]), f"Expected [0,0,0,1] for xyzs, got {q_xyzs}"
     print(f"   ✓ r2q with order='xyzs' works: {q_xyzs}")
 except Exception as e:
     print(f"   ✗ r2q failed: {e}")
     import traceback
-
     traceback.print_exc()
     sys.exit(1)
 
@@ -54,7 +52,7 @@ try:
 
     # Test with xyzs order
     q_xyzs = np.array([0, 0, 0, 1])  # Identity quaternion (xyzw)
-    R2 = q2r(q_xyzs, order="xyzs")
+    R2 = q2r(q_xyzs, order='xyzs')
     assert np.allclose(R2, np.eye(3)), f"Expected identity matrix for xyzs, got {R2}"
     print(f"   ✓ q2r with order='xyzs' works")
 
@@ -67,7 +65,6 @@ try:
 except Exception as e:
     print(f"   ✗ q2r failed: {e}")
     import traceback
-
     traceback.print_exc()
     sys.exit(1)
 
@@ -75,7 +72,6 @@ except Exception as e:
 print("\n4. Testing Rt (create SE3 from R and t)...")
 try:
     import pinocchio as pin
-
     R = np.eye(3)
     t = np.array([1, 2, 3])
     T = Rt(R=R, t=t)
@@ -92,7 +88,6 @@ try:
 except Exception as e:
     print(f"   ✗ Rt failed: {e}")
     import traceback
-
     traceback.print_exc()
     sys.exit(1)
 
@@ -100,7 +95,6 @@ except Exception as e:
 print("\n5. Testing get_pose_error_vector...")
 try:
     import pinocchio as pin
-
     T1 = pin.SE3(np.eye(3), np.array([0, 0, 0]))
     T2 = pin.SE3(np.eye(3), np.array([1, 2, 3]))
     error = get_pose_error_vector(T1, T2)
@@ -110,7 +104,6 @@ try:
 except Exception as e:
     print(f"   ✗ get_pose_error_vector failed: {e}")
     import traceback
-
     traceback.print_exc()
     sys.exit(1)
 

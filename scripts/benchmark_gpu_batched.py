@@ -18,7 +18,6 @@ print("=" * 70)
 # Check CUDA availability
 try:
     import torch
-
     HAS_TORCH_CUDA = torch.cuda.is_available()
     if HAS_TORCH_CUDA:
         print(f"PyTorch CUDA: Available ({torch.cuda.get_device_name(0)})")
@@ -33,7 +32,6 @@ HAS_CUSADI = False
 CusadiFunction = None
 try:
     from embodik.gpu import HAS_CUSADI as _HAS_CUSADI, CusadiFunction as _CusadiFunction
-
     HAS_CUSADI = _HAS_CUSADI
     CusadiFunction = _CusadiFunction
     print(f"CusADi: {'Available' if HAS_CUSADI else 'Not available'}")
@@ -43,7 +41,6 @@ except ImportError as e:
 # Check embodik
 try:
     import embodik as eik
-
     print("EmbodiK: Available")
 except ImportError:
     print("EmbodiK: Not installed")
@@ -156,9 +153,7 @@ def benchmark_cusadi_batched(
     # Find and load the CasADi function file
     if casadi_file is None:
         home = os.path.expanduser("~")
-        casadi_file = os.path.join(
-            home, ".local", "cusadi", "src", "casadi_functions", "fn_velocity_solve.casadi"
-        )
+        casadi_file = os.path.join(home, ".local", "cusadi", "src", "casadi_functions", "fn_velocity_solve.casadi")
 
     if not os.path.exists(casadi_file):
         print(f"    CasADi file not found: {casadi_file}")
@@ -174,7 +169,6 @@ def benchmark_cusadi_batched(
     except Exception as e:
         print(f"    Failed to load CusADi function: {e}")
         import traceback
-
         traceback.print_exc()
         return None, 0.0
 
@@ -208,7 +202,6 @@ def benchmark_cusadi_batched(
     except Exception as e:
         print(f"    CusADi evaluation error: {e}")
         import traceback
-
         traceback.print_exc()
         return None, 0.0
 
@@ -281,7 +274,7 @@ def main():
                 print(f"      Speedup vs CPU: {speedup:.1f}x")
 
                 # Check constraint satisfaction
-                constraint_vals = np.einsum("ij,bj->bi", C, gpu_vels)
+                constraint_vals = np.einsum('ij,bj->bi', C, gpu_vels)
                 viol_low = np.maximum(0, lower[np.newaxis, :] - constraint_vals)
                 viol_high = np.maximum(0, constraint_vals - upper[np.newaxis, :])
                 max_viol = np.max(np.maximum(viol_low, viol_high))
@@ -295,14 +288,12 @@ def main():
             print("      Skipped (CusADi or CUDA not available)")
             gpu_time = 0
 
-        results.append(
-            {
-                "batch_size": batch_size,
-                "cpu_ms": cpu_time,
-                "casadi_ms": casadi_time,
-                "gpu_ms": gpu_time,
-            }
-        )
+        results.append({
+            "batch_size": batch_size,
+            "cpu_ms": cpu_time,
+            "casadi_ms": casadi_time,
+            "gpu_ms": gpu_time,
+        })
 
     # Summary table
     print("\n" + "=" * 80)
@@ -314,9 +305,7 @@ def main():
     for r in results:
         speedup = r["cpu_ms"] / r["gpu_ms"] if r["gpu_ms"] > 0 else "N/A"
         speedup_str = f"{speedup:.1f}x" if isinstance(speedup, float) else speedup
-        print(
-            f"{r['batch_size']:<10} {r['cpu_ms']:<15.2f} {r['casadi_ms']:<15.2f} {r['gpu_ms']:<15.2f} {speedup_str:<10}"
-        )
+        print(f"{r['batch_size']:<10} {r['cpu_ms']:<15.2f} {r['casadi_ms']:<15.2f} {r['gpu_ms']:<15.2f} {speedup_str:<10}")
 
     print("=" * 80)
 

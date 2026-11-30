@@ -105,20 +105,8 @@ class ModeCfg:
 
 MODES: list[ModeCfg] = [
     ModeCfg("ee_only", torso_secondary=False, pose_box=False, lock_trans=False, lock_rot=False),
-    ModeCfg(
-        "torso_secondary_only",
-        torso_secondary=True,
-        pose_box=False,
-        lock_trans=False,
-        lock_rot=False,
-    ),
-    ModeCfg(
-        "torso_secondary_plus_box",
-        torso_secondary=True,
-        pose_box=True,
-        lock_trans=False,
-        lock_rot=False,
-    ),
+    ModeCfg("torso_secondary_only", torso_secondary=True, pose_box=False, lock_trans=False, lock_rot=False),
+    ModeCfg("torso_secondary_plus_box", torso_secondary=True, pose_box=True, lock_trans=False, lock_rot=False),
     ModeCfg(
         "torso_secondary_plus_box_softened",
         torso_secondary=True,
@@ -128,13 +116,7 @@ MODES: list[ModeCfg] = [
         softening_enabled=True,
         softening_fraction=0.10,
     ),
-    ModeCfg(
-        "torso_secondary_box_eps_locked",
-        torso_secondary=True,
-        pose_box=True,
-        lock_trans=True,
-        lock_rot=True,
-    ),
+    ModeCfg("torso_secondary_box_eps_locked", torso_secondary=True, pose_box=True, lock_trans=True, lock_rot=True),
     ModeCfg(
         "torso_secondary_box_eps_locked_base_lock",
         torso_secondary=True,
@@ -320,7 +302,9 @@ def run_mode(
     status_position_error_mm = {
         name: _stats(pos_err_by_status.get(name, [])) for name in all_statuses
     }
-    status_iterations = {name: _stats(iterations_by_status.get(name, [])) for name in all_statuses}
+    status_iterations = {
+        name: _stats(iterations_by_status.get(name, [])) for name in all_statuses
+    }
     iteration_histogram: dict[str, int] = {}
     for it in iterations_used:
         key = str(int(round(it)))
@@ -350,9 +334,7 @@ def main() -> None:
     p.add_argument("--warmup", type=int, default=80)
     p.add_argument("--steps", type=int, default=600)
     p.add_argument("--dt", type=float, default=0.01)
-    p.add_argument(
-        "--jump-every", type=int, default=120, help="Inject target jump every N steps (0 disables)."
-    )
+    p.add_argument("--jump-every", type=int, default=120, help="Inject target jump every N steps (0 disables).")
     p.add_argument(
         "--jump-values",
         type=str,

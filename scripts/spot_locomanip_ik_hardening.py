@@ -98,9 +98,7 @@ def run_scenario(ik: OptionalSpotWholeBodyIK, scenario: Scenario, *, steps: int)
         arm,
         base_pose_override=_commanded_base_pose_wxyz(body, desired_pose),
     )
-    target_pose = _target_pose(
-        ik.robot.get_frame_pose(ik.tool_frame), scenario.offset, scenario.yaw_deg
-    )
+    target_pose = _target_pose(ik.robot.get_frame_pose(ik.tool_frame), scenario.offset, scenario.yaw_deg)
 
     solve_times: list[float] = []
     final_position_error = float("inf")
@@ -138,9 +136,7 @@ def run_scenario(ik: OptionalSpotWholeBodyIK, scenario: Scenario, *, steps: int)
     if scenario.expect_locomotion:
         passed = locomotion_delta_norm > 0.05 and final_position_error < 5e-3
     else:
-        passed = (
-            locomotion_delta_norm < 5e-3 and arm_delta_norm > 1e-2 and final_position_error < 8e-3
-        )
+        passed = locomotion_delta_norm < 5e-3 and arm_delta_norm > 1e-2 and final_position_error < 8e-3
     return ScenarioResult(
         name=scenario.name,
         offset=scenario.offset,
@@ -179,21 +175,15 @@ def main() -> int:
         help="Locomotion sensitivity scale: higher engages locomotion earlier; lower keeps arm-first longer.",
     )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
-    parser.add_argument(
-        "--no-gate", action="store_true", help="Report metrics without failing gates."
-    )
+    parser.add_argument("--no-gate", action="store_true", help="Report metrics without failing gates.")
     args = parser.parse_args()
 
     urdf = args.urdf or resolve_spot_ik_urdf()
     if urdf is None:
-        raise SystemExit(
-            f"Spot whole-body URDF not available; set {SPOT_URDF_ENV_VAR} or pass --urdf"
-        )
+        raise SystemExit(f"Spot whole-body URDF not available; set {SPOT_URDF_ENV_VAR} or pass --urdf")
     ik = OptionalSpotWholeBodyIK(urdf, dt=0.01)
     ik.locomotion_sensitivity = float(args.sensitivity)
-    results = [
-        run_scenario(ik, scenario, steps=int(args.steps)) for scenario in default_scenarios()
-    ]
+    results = [run_scenario(ik, scenario, steps=int(args.steps)) for scenario in default_scenarios()]
     if args.json:
         print(json.dumps([asdict(result) for result in results], indent=2))
     else:

@@ -15,7 +15,6 @@ try:
     import casadi as ca
     from embodik.gpu.casadi_fi_pesns import build_fi_pesns_single_task
     from embodik.gpu.casadi_pph_sns import build_pph_sns_single_task
-
     HAS_CASADI = True
 except ImportError:
     HAS_CASADI = False
@@ -24,7 +23,6 @@ except ImportError:
 
 try:
     from cusadi import CusadiFunction
-
     HAS_CUSADI = True
 except ImportError:
     HAS_CUSADI = False
@@ -134,9 +132,7 @@ def test_function_compilation():
 
     # Check constraint satisfaction
     fi_violation = np.maximum(0, lower - C @ fi_velocity) + np.maximum(0, C @ fi_velocity - upper)
-    pph_violation = np.maximum(0, lower - C @ pph_velocity) + np.maximum(
-        0, C @ pph_velocity - upper
-    )
+    pph_violation = np.maximum(0, lower - C @ pph_velocity) + np.maximum(0, C @ pph_velocity - upper)
 
     fi_max_viol = np.max(fi_violation)
     pph_max_viol = np.max(pph_violation)

@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -57,16 +58,11 @@ def _under(path: str, prefix: str) -> bool:
 def _plan_checks(changed_files: list[str]) -> CheckPlan:
     plan = CheckPlan(test_targets=[])
     for path in changed_files:
-        if (
-            _under(path, "cpp_core/")
-            or _under(path, "python_bindings/")
-            or path
-            in {
-                "CMakeLists.txt",
-                "pyproject.toml",
-                "pixi.toml",
-            }
-        ):
+        if _under(path, "cpp_core/") or _under(path, "python_bindings/") or path in {
+            "CMakeLists.txt",
+            "pyproject.toml",
+            "pixi.toml",
+        }:
             plan.run_build = True
             plan.run_tests = True
 

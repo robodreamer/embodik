@@ -37,10 +37,7 @@ def find_qhull_targets_file(conda_prefix=None):
                         break
 
     if not conda_prefix:
-        print(
-            "ERROR: Could not find conda/pixi environment. Set CONDA_PREFIX or run from project root.",
-            file=sys.stderr,
-        )
+        print("ERROR: Could not find conda/pixi environment. Set CONDA_PREFIX or run from project root.", file=sys.stderr)
         return None
 
     conda_prefix = Path(conda_prefix)
@@ -60,29 +57,20 @@ def patch_qhull_targets(qhull_targets_path):
 
     # Read the file
     try:
-        with open(qhull_targets_path, "r") as f:
+        with open(qhull_targets_path, 'r') as f:
             content = f.read()
     except Exception as e:
         print(f"ERROR: Failed to read {qhull_targets_path}: {e}", file=sys.stderr)
         return False
 
     # Check if already patched
-    if (
-        "# Workaround: Skip executable file check" in content
-        or "if(0)  # Disabled: executables not required" in content
-    ):
+    if '# Workaround: Skip executable file check' in content or 'if(0)  # Disabled: executables not required' in content:
         # Already patched - this is fine, return success silently
         return True
 
     # Executable targets that don't exist in conda-forge qhull package
-    executable_targets = [
-        "Qhull::qhull",
-        "Qhull::rbox",
-        "Qhull::qconvex",
-        "Qhull::qdelaunay",
-        "Qhull::qvoronoi",
-        "Qhull::qhalf",
-    ]
+    executable_targets = ['Qhull::qhull', 'Qhull::rbox', 'Qhull::qconvex',
+                           'Qhull::qdelaunay', 'Qhull::qvoronoi', 'Qhull::qhalf']
 
     # Pattern to match the FATAL_ERROR check for missing files
     # We want to make it conditional - skip for executables
@@ -92,11 +80,11 @@ def patch_qhull_targets(qhull_targets_path):
         fatal_block = match.group(1)
         # Replace FATAL_ERROR with a conditional that skips for executables
         new_block = fatal_block.replace(
-            "message(FATAL_ERROR",
-            "# Workaround: Skip check for executables (conda-forge qhull package doesn't include them)\n        if(0)  # Disabled: executables not required\n        message(FATAL_ERROR",
+            'message(FATAL_ERROR',
+            '# Workaround: Skip check for executables (conda-forge qhull package doesn\'t include them)\n        if(0)  # Disabled: executables not required\n        message(FATAL_ERROR'
         )
         # Close the if(0) block
-        new_block = new_block.replace(")", ")\n        endif()", 1)
+        new_block = new_block.replace(')', ')\n        endif()', 1)
         return new_block
 
     # Apply the patch
@@ -104,16 +92,13 @@ def patch_qhull_targets(qhull_targets_path):
 
     # Only write if content changed
     if patched_content == content:
-        print(
-            f"WARNING: No changes made to {qhull_targets_path}. File may already be patched or format changed.",
-            file=sys.stderr,
-        )
+        print(f"WARNING: No changes made to {qhull_targets_path}. File may already be patched or format changed.", file=sys.stderr)
         return False
 
     # Backup original file
-    backup_path = qhull_targets_path.with_suffix(".cmake.bak")
+    backup_path = qhull_targets_path.with_suffix('.cmake.bak')
     try:
-        with open(backup_path, "w") as f:
+        with open(backup_path, 'w') as f:
             f.write(content)
         print(f"INFO: Created backup at {backup_path}")
     except Exception as e:
@@ -121,7 +106,7 @@ def patch_qhull_targets(qhull_targets_path):
 
     # Write patched content
     try:
-        with open(qhull_targets_path, "w") as f:
+        with open(qhull_targets_path, 'w') as f:
             f.write(patched_content)
         print(f"SUCCESS: Patched {qhull_targets_path}")
         return True
@@ -130,8 +115,8 @@ def patch_qhull_targets(qhull_targets_path):
         # Restore from backup if possible
         if backup_path.exists():
             try:
-                with open(backup_path, "r") as f:
-                    with open(qhull_targets_path, "w") as out:
+                with open(backup_path, 'r') as f:
+                    with open(qhull_targets_path, 'w') as out:
                         out.write(f.read())
                 print(f"INFO: Restored original file from backup")
             except Exception as restore_error:
@@ -153,3 +138,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

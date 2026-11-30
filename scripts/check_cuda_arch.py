@@ -26,7 +26,8 @@ def main() -> None:
         )
         raise SystemExit(
             f"Torch {torch.__version__} does not include {required_arch}; "
-            f"its wheel supports {', '.join(supported_arches) or 'no CUDA architectures'}." + remedy
+            f"its wheel supports {', '.join(supported_arches) or 'no CUDA architectures'}."
+            + remedy
         )
 
     probe = torch.arange(8, dtype=torch.float32, device="cuda")

@@ -102,9 +102,7 @@ def _add_sample(metrics: MetricMap, result: eik.VelocitySolverResult, wall_ms: f
     metrics["solver_computation_time_ms"].append(
         float(getattr(result, "solver_computation_time_ms", 0.0))
     )
-    metrics["backend_computation_time_ms"].append(
-        float(getattr(result, "computation_time_ms", 0.0))
-    )
+    metrics["backend_computation_time_ms"].append(float(getattr(result, "computation_time_ms", 0.0)))
     metrics["collision_pairs_considered"].append(
         float(getattr(result, "collision_pairs_considered", 0.0))
     )
@@ -119,9 +117,7 @@ def _add_sample(metrics: MetricMap, result: eik.VelocitySolverResult, wall_ms: f
     )
 
 
-def _panda_base_solver(
-    *, floating_base: bool = False
-) -> tuple[eik.RobotModel, eik.KinematicsSolver, np.ndarray]:
+def _panda_base_solver(*, floating_base: bool = False) -> tuple[eik.RobotModel, eik.KinematicsSolver, np.ndarray]:
     ensure_ros_package_path(Path(PANDA_URDF_PATH))
     robot = eik.RobotModel(str(PANDA_URDF_PATH), floating_base=floating_base)
     if floating_base:
@@ -173,17 +169,13 @@ def _moving_target_controller(
     return update_target
 
 
-def _workload_panda_no_collision() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_panda_no_collision() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     robot, solver, _ = _panda_base_solver(floating_base=False)
     updater = _moving_target_controller(robot, solver, "panda_hand")
     return robot, solver, updater
 
 
-def _workload_panda_collision() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_panda_collision() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     robot, solver, _ = _panda_base_solver(floating_base=False)
     if hasattr(solver, "set_collision_refinement_time_budget_us"):
         solver.set_collision_refinement_time_budget_us(COLLISION_REFINEMENT_BUDGET_US)
@@ -237,9 +229,7 @@ def _resolve_torso_frame(robot: eik.RobotModel, ee_frame: str) -> str:
     return ee_frame
 
 
-def _workload_panda_hierarchy_two_priority() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_panda_hierarchy_two_priority() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     robot, solver, q = _panda_base_solver(floating_base=False)
     posture = solver.add_posture_task("posture_task")
     posture.priority = 1
@@ -249,9 +239,7 @@ def _workload_panda_hierarchy_two_priority() -> (
     return robot, solver, updater
 
 
-def _workload_panda_hierarchy_three_priority() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_panda_hierarchy_three_priority() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     robot, solver, q = _panda_base_solver(floating_base=False)
     torso_frame = _resolve_torso_frame(robot, "panda_hand")
     torso_pose = robot.get_frame_pose(torso_frame)
@@ -271,9 +259,7 @@ def _workload_panda_hierarchy_three_priority() -> (
     return robot, solver, updater
 
 
-def _workload_panda_hierarchy_three_priority_pose_constrained() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_panda_hierarchy_three_priority_pose_constrained() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     robot, solver, q = _panda_base_solver(floating_base=False)
     torso_frame = _resolve_torso_frame(robot, "panda_hand")
     torso_pose = robot.get_frame_pose(torso_frame)
@@ -288,7 +274,9 @@ def _workload_panda_hierarchy_three_priority_pose_constrained() -> (
     torso_orient.set_orientation_mask(np.array([1.0, 1.0, 0.0], dtype=float))
     torso_orient.set_target_orientation(torso_rot)
 
-    torso_pose_task = solver.add_frame_task("torso_pose_task", torso_frame, eik.TaskType.FRAME_POSE)
+    torso_pose_task = solver.add_frame_task(
+        "torso_pose_task", torso_frame, eik.TaskType.FRAME_POSE
+    )
     torso_pose_task.priority = 1
     torso_pose_task.weight = 2e-2
     torso_pose_task.set_position_mask(np.array([1.0, 1.0, 1.0], dtype=float))
@@ -303,9 +291,7 @@ def _workload_panda_hierarchy_three_priority_pose_constrained() -> (
     return robot, solver, updater
 
 
-def _workload_panda_floating_hierarchy_two_priority() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_panda_floating_hierarchy_two_priority() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     robot, solver, q = _panda_base_solver(floating_base=True)
     posture = solver.add_posture_task("posture_task")
     posture.priority = 1
@@ -315,9 +301,7 @@ def _workload_panda_floating_hierarchy_two_priority() -> (
     return robot, solver, updater
 
 
-def _workload_panda_floating_hierarchy_three_priority() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_panda_floating_hierarchy_three_priority() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     robot, solver, q = _panda_base_solver(floating_base=True)
     torso_frame = _resolve_torso_frame(robot, "panda_hand")
     torso_pose = robot.get_frame_pose(torso_frame)
@@ -429,21 +413,15 @@ def _workload_dual_arm(
 
     def updater(step: int) -> None:
         phase = 0.07 * float(step)
-        l_target = l_pos + np.array(
-            [0.03 * math.cos(phase), 0.0, 0.015 * math.sin(phase)], dtype=float
-        )
-        r_target = r_pos + np.array(
-            [-0.03 * math.cos(phase), 0.0, 0.015 * math.sin(phase)], dtype=float
-        )
+        l_target = l_pos + np.array([0.03 * math.cos(phase), 0.0, 0.015 * math.sin(phase)], dtype=float)
+        r_target = r_pos + np.array([-0.03 * math.cos(phase), 0.0, 0.015 * math.sin(phase)], dtype=float)
         l_task.set_target_pose(l_target, l_rot)
         r_task.set_target_pose(r_target, r_rot)
 
     return robot, solver, updater
 
 
-def _workload_dual_arm_tracking() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_dual_arm_tracking() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     return _workload_dual_arm(
         replace_mesh_collision=True,
         collision=False,
@@ -451,9 +429,7 @@ def _workload_dual_arm_tracking() -> (
     )
 
 
-def _workload_dual_arm_collision_mesh() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_dual_arm_collision_mesh() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     return _workload_dual_arm(
         replace_mesh_collision=False,
         collision=True,
@@ -461,9 +437,7 @@ def _workload_dual_arm_collision_mesh() -> (
     )
 
 
-def _workload_dual_arm_collision_simplified() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_dual_arm_collision_simplified() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     return _workload_dual_arm(
         replace_mesh_collision=True,
         collision=True,
@@ -471,9 +445,7 @@ def _workload_dual_arm_collision_simplified() -> (
     )
 
 
-def _workload_dual_arm_collision_simplified_masked() -> (
-    tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]
-):
+def _workload_dual_arm_collision_simplified_masked() -> tuple[eik.RobotModel, eik.KinematicsSolver, Callable[[int], None]]:
     return _workload_dual_arm(
         replace_mesh_collision=True,
         collision=True,
@@ -569,24 +541,10 @@ def main() -> None:
         default=Path(".editor/reports/perf_runs/baseline_teleop_workloads.json"),
         help="Output JSON path.",
     )
-    parser.add_argument(
-        "--collision-cache", action="store_true", help="Enable conservative collision pair cache."
-    )
-    parser.add_argument(
-        "--cache-refresh-interval",
-        type=int,
-        default=20,
-        help="Full refresh interval for collision cache.",
-    )
-    parser.add_argument(
-        "--cache-distance-margin",
-        type=float,
-        default=0.03,
-        help="Candidate retention margin above min_distance.",
-    )
-    parser.add_argument(
-        "--cache-max-candidates", type=int, default=128, help="Maximum cached collision candidates."
-    )
+    parser.add_argument("--collision-cache", action="store_true", help="Enable conservative collision pair cache.")
+    parser.add_argument("--cache-refresh-interval", type=int, default=20, help="Full refresh interval for collision cache.")
+    parser.add_argument("--cache-distance-margin", type=float, default=0.03, help="Candidate retention margin above min_distance.")
+    parser.add_argument("--cache-max-candidates", type=int, default=128, help="Maximum cached collision candidates.")
     parser.add_argument(
         "--collision-refinement-budget-us",
         type=int,
@@ -666,9 +624,7 @@ def main() -> None:
         wall = data["stats_ms"]["wall_time_ms"]["median"]
         coll = data["stats_ms"]["collision_constraint_time_ms"]["median"]
         solv = data["stats_ms"]["solver_computation_time_ms"]["median"]
-        print(
-            f"{name:24s} median_wall={wall:7.4f} ms  collision={coll:7.4f} ms  solver={solv:7.4f} ms"
-        )
+        print(f"{name:24s} median_wall={wall:7.4f} ms  collision={coll:7.4f} ms  solver={solv:7.4f} ms")
 
 
 if __name__ == "__main__":
