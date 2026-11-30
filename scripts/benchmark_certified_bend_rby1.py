@@ -58,6 +58,7 @@ METHODS = [
     "SCALE+MINERR_fb",
     "CERTIFIED_BEND",
     "CERTIFIED_BEND+band",
+    "CB_async30",
 ]
 BEND = dict(
     epsilon=0.25, duration=2.5, total_budget=0.6, horizon=1.5
@@ -166,7 +167,9 @@ def make_scene(idx, family, rng, R):
     boxes = []
     pos = {}
     if family in ("shelf_var", "right_only_shelf"):
-        h = rng.uniform(1.10, 1.35)
+        h = rng.uniform(
+            1.00, 1.15
+        )  # board below the ready hands (tip z ~1.29): goal under the board
         x0 = rng.uniform(0.35, 0.50)
         depth = rng.uniform(0.30, 0.50)
         width = rng.uniform(0.7, 1.0)
@@ -182,18 +185,18 @@ def make_scene(idx, family, rng, R):
         if family == "right_only_shelf":
             pos["ee_left_tip"] = None
     elif family == "counter_var":
-        xc, hc = rng.uniform(0.45, 0.60), rng.uniform(0.75, 0.95)
+        xc, hc = rng.uniform(0.35, 0.50), rng.uniform(0.80, 1.00)
         boxes.append(
             dict(name="obstacle_counter", center=(xc + 0.3, 0.0, hc / 2), size=(0.6, 1.2, hc))
         )
         tx, tz, ys = (
-            xc + rng.uniform(0.18, 0.42),
+            xc + rng.uniform(0.10, 0.30),
             hc + rng.uniform(0.07, 0.15),
             rng.uniform(0.10, 0.28),
         )
         pos = {"ee_left_tip": (tx, ys, tz), "ee_right_tip": (tx, -ys, tz)}
     elif family == "narrow_shelf":
-        zc, gap = rng.uniform(1.10, 1.30), rng.uniform(0.28, 0.38)
+        zc, gap = rng.uniform(0.85, 1.00), rng.uniform(0.28, 0.38)
         x0, depth = rng.uniform(0.35, 0.45), rng.uniform(0.30, 0.45)
         boxes.append(
             dict(
@@ -212,7 +215,7 @@ def make_scene(idx, family, rng, R):
         tx, ys = x0 + rng.uniform(0.2, 0.7) * depth, rng.uniform(0.12, 0.28)
         pos = {"ee_left_tip": (tx, ys, zc), "ee_right_tip": (tx, -ys, zc)}
     elif family == "box_goal":
-        tx, tz, ys = rng.uniform(0.55, 0.65), rng.uniform(0.85, 1.05), rng.uniform(0.12, 0.25)
+        tx, tz, ys = rng.uniform(0.50, 0.65), rng.uniform(1.05, 1.25), rng.uniform(0.12, 0.25)
         gap = rng.uniform(0.05, 0.10)
         sx, sy, sz = rng.uniform(0.06, 0.12), rng.uniform(0.3, 0.5), rng.uniform(0.2, 0.4)
         boxes.append(
@@ -326,12 +329,15 @@ def options_for(method, solver):
         o.primary_solve_mode = embodik.TaskSolveMode.MIN_ERROR
     elif method == "SCALE+MINERR_fb":
         o.primary_allow_min_error_fallback = True
-    elif method.startswith("CERTIFIED_BEND"):
+    elif method.startswith("CERTIFIED_BEND") or method == "CB_async30":
         o.primary_solve_mode = embodik.TaskSolveMode.CERTIFIED_BEND
         o.bend_epsilon, o.bend_duration = BEND["epsilon"], BEND["duration"]
         o.bend_total_budget, o.bend_horizon = BEND["total_budget"], BEND["horizon"]
         if method.endswith("+band"):
             o.elastic_band = True
+        if method == "CB_async30":
+            # Deterministic equivalent of worker threads + a 0.3 s asynchronous commit (same results as threads).
+            solver.configure_certified_bend(1.0, 30, False, False, 0, True)
     return o
 
 
@@ -344,6 +350,8 @@ def run_episode(args):
     T = targets_of(scene, rp)
     tg = task_targets(T)
     o = options_for(method, solver)
+    if method == "CB_async30":
+        solver.set_certified_bend_workers([make_solver(scene)["solver"]])
     lo, hi = [np.asarray(x) for x in robot.get_joint_limits()]
     q = S["q0"].copy()
     pe, oe, ms, dmin, cm, perhand = [], [], [], [], [], []

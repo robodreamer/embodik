@@ -137,13 +137,14 @@ a free-space reachability scan showed the first draft was unreachable.
 
 - Only `solve_position_step()` bends. `solve_velocity()` and `solve_position()`
   treat the mode as `SCALE`.
-- Only the first eligible FrameTask target of a multi-target call is bent; other
-  targets run plain `SCALE`. The detour is a Cartesian position waypoint path;
+- One FrameTask target of a multi-target call is bent (the current bend task while
+  it is off its goal, otherwise the eligible target with the largest remaining
+  error); other targets run plain `SCALE`. Earlier versions bent the first
+  listed target, which left RB-Y1 right-hand-only stalls open (see section 7). The detour is a Cartesian position waypoint path;
   orientation is not bent.
-- A dual-arm or whole-body stall where the blocked task is not the first target
-  is therefore not covered.
+- Two tasks stalled at the same time are bent one after the other, not jointly.
 - **Status.** Open. RB-Y1 evaluation reports what the single-task scope covers.
-- **Next.** Choose the stalled task by its own error history, then extend to a
+- **Next.** Choose the stalled task by its own stall history rather than largest error, then extend to a
   joint search over two tasks only if the RB-Y1 evaluation shows single-task
   bending leaves most dual-arm stalls open.
 

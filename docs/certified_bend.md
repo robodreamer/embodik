@@ -86,8 +86,10 @@ See [Known issues](certified_bend_known_issues.md) for status, evidence and next
 
 - Only `solve_position_step()` bends. `solve_velocity()` and `solve_position()`
   treat the mode as `SCALE`, and the acceleration solver rejects it.
-- Only one FrameTask target is bent per step: the first eligible target in a
-  multi-target call.
+- Only one FrameTask target is bent per step. In a multi-target call the task
+  being bent is kept while it is off its goal; otherwise the eligible target
+  with the largest remaining position error is chosen. Two arms stalled at once
+  are not searched jointly.
 - By default rollouts run sequentially, so a search tick costs up to
   `(1 + candidates) * bend_horizon / dt` position steps. Expect a latency spike
   on the tick where a search runs, unless worker threads and an async commit
