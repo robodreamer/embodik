@@ -26,6 +26,7 @@ except ImportError:
 @dataclass
 class BenchmarkResult:
     """Benchmark results."""
+
     solver_name: str
     n_samples: int
     params: Dict[str, Any]
@@ -200,13 +201,17 @@ def print_results(results: List[BenchmarkResult], title: str = "BENCHMARK RESULT
     print("\n" + "=" * 100)
     print(title)
     print("=" * 100)
-    print(f"{'Solver':<30} {'N':>5} {'Time(ms)':>10} {'Max Err':>9} {'Mean Err':>9} {'Max Viol':>9} {'Sat%':>7} {'Scale':>7}")
+    print(
+        f"{'Solver':<30} {'N':>5} {'Time(ms)':>10} {'Max Err':>9} {'Mean Err':>9} {'Max Viol':>9} {'Sat%':>7} {'Scale':>7}"
+    )
     print("-" * 100)
 
     for r in results:
-        print(f"{r.solver_name:<30} {r.n_samples:>5} {r.mean_time_ms:>10.2f} "
-              f"{r.max_velocity_error:>9.4f} {r.mean_velocity_error:>9.4f} "
-              f"{r.max_constraint_violation:>9.5f} {r.constraint_satisfaction_rate*100:>6.1f}% {r.mean_scale:>7.3f}")
+        print(
+            f"{r.solver_name:<30} {r.n_samples:>5} {r.mean_time_ms:>10.2f} "
+            f"{r.max_velocity_error:>9.4f} {r.mean_velocity_error:>9.4f} "
+            f"{r.max_constraint_violation:>9.5f} {r.constraint_satisfaction_rate*100:>6.1f}% {r.mean_scale:>7.3f}"
+        )
 
     print("=" * 100)
 
@@ -235,26 +240,26 @@ def run_grid_search(
         solver_name = " ".join(name_parts[:3])  # Limit name length
 
         # Run benchmark
-        vels, scales, elapsed = benchmark_fi_pesns(
-            targets, jacobians, C, lower, upper, **params
-        )
+        vels, scales, elapsed = benchmark_fi_pesns(targets, jacobians, C, lower, upper, **params)
 
         if vels:
             max_err, mean_err, max_viol, sat_rate, mean_scale = compute_metrics(
                 cpu_velocities, vels, scales, C, lower, upper
             )
-            results.append(BenchmarkResult(
-                solver_name=solver_name,
-                n_samples=len(targets),
-                params=params,
-                mean_time_ms=elapsed,
-                std_time_ms=0.0,
-                max_velocity_error=max_err,
-                mean_velocity_error=mean_err,
-                max_constraint_violation=max_viol,
-                constraint_satisfaction_rate=sat_rate,
-                mean_scale=mean_scale,
-            ))
+            results.append(
+                BenchmarkResult(
+                    solver_name=solver_name,
+                    n_samples=len(targets),
+                    params=params,
+                    mean_time_ms=elapsed,
+                    std_time_ms=0.0,
+                    max_velocity_error=max_err,
+                    mean_velocity_error=mean_err,
+                    max_constraint_violation=max_viol,
+                    constraint_satisfaction_rate=sat_rate,
+                    mean_scale=mean_scale,
+                )
+            )
 
     return results
 
@@ -262,7 +267,9 @@ def run_grid_search(
 def main():
     parser = argparse.ArgumentParser(description="Benchmark FI-PeSNS solver")
     parser.add_argument("--grid", action="store_true", help="Run grid search over parameters")
-    parser.add_argument("--stress", action="store_true", help="Include stress tests (singularities)")
+    parser.add_argument(
+        "--stress", action="store_true", help="Include stress tests (singularities)"
+    )
     parser.add_argument("--n_samples", type=int, default=100, help="Number of samples per config")
     parser.add_argument("--quick", action="store_true", help="Quick benchmark (fewer configs)")
     args = parser.parse_args()
@@ -290,43 +297,48 @@ def main():
     cpu_max_err, cpu_mean_err, cpu_max_viol, cpu_sat_rate, cpu_scale = compute_metrics(
         cpu_vels, cpu_vels, cpu_scales, C, lower, upper
     )
-    all_results.append(BenchmarkResult(
-        solver_name="CPU (ground truth)",
-        n_samples=n_samples,
-        params={},
-        mean_time_ms=cpu_time,
-        std_time_ms=0.0,
-        max_velocity_error=0.0,
-        mean_velocity_error=0.0,
-        max_constraint_violation=cpu_max_viol,
-        constraint_satisfaction_rate=cpu_sat_rate,
-        mean_scale=cpu_scale,
-    ))
+    all_results.append(
+        BenchmarkResult(
+            solver_name="CPU (ground truth)",
+            n_samples=n_samples,
+            params={},
+            mean_time_ms=cpu_time,
+            std_time_ms=0.0,
+            max_velocity_error=0.0,
+            mean_velocity_error=0.0,
+            max_constraint_violation=cpu_max_viol,
+            constraint_satisfaction_rate=cpu_sat_rate,
+            mean_scale=cpu_scale,
+        )
+    )
     print(f"    CPU: {cpu_time:.2f}ms, scale={cpu_scale:.3f}")
 
     # FI-PeSNS with default parameters
     print("  Running FI-PeSNS (k=12)...")
     pesns_vels, pesns_scales, pesns_time = benchmark_fi_pesns(
-        targets, jacobians, C, lower, upper,
-        k_max=12, mu0=1e-3, gamma=2.5, eta=0.1
+        targets, jacobians, C, lower, upper, k_max=12, mu0=1e-3, gamma=2.5, eta=0.1
     )
     if pesns_vels:
         p_max, p_mean, p_viol, p_sat, p_scale = compute_metrics(
             cpu_vels, pesns_vels, pesns_scales, C, lower, upper
         )
-        all_results.append(BenchmarkResult(
-            solver_name="FI-PeSNS (k=12)",
-            n_samples=n_samples,
-            params={"k_max": 12},
-            mean_time_ms=pesns_time,
-            std_time_ms=0.0,
-            max_velocity_error=p_max,
-            mean_velocity_error=p_mean,
-            max_constraint_violation=p_viol,
-            constraint_satisfaction_rate=p_sat,
-            mean_scale=p_scale,
-        ))
-        print(f"    FI-PeSNS: {pesns_time:.2f}ms, max_err={p_max:.4f}, mean_err={p_mean:.4f}, sat={p_sat*100:.1f}%")
+        all_results.append(
+            BenchmarkResult(
+                solver_name="FI-PeSNS (k=12)",
+                n_samples=n_samples,
+                params={"k_max": 12},
+                mean_time_ms=pesns_time,
+                std_time_ms=0.0,
+                max_velocity_error=p_max,
+                mean_velocity_error=p_mean,
+                max_constraint_violation=p_viol,
+                constraint_satisfaction_rate=p_sat,
+                mean_scale=p_scale,
+            )
+        )
+        print(
+            f"    FI-PeSNS: {pesns_time:.2f}ms, max_err={p_max:.4f}, mean_err={p_mean:.4f}, sat={p_sat*100:.1f}%"
+        )
 
     # ==========================================================================
     # K_max sweep
@@ -338,26 +350,29 @@ def main():
     for k in k_values:
         print(f"  Running FI-PeSNS (k={k})...")
         vels, scales, elapsed = benchmark_fi_pesns(
-            targets, jacobians, C, lower, upper,
-            k_max=k, mu0=1e-3, gamma=2.5, eta=0.1
+            targets, jacobians, C, lower, upper, k_max=k, mu0=1e-3, gamma=2.5, eta=0.1
         )
         if vels:
             max_err, mean_err, max_viol, sat_rate, mean_scale = compute_metrics(
                 cpu_vels, vels, scales, C, lower, upper
             )
-            all_results.append(BenchmarkResult(
-                solver_name=f"Hybrid k={k}",
-                n_samples=n_samples,
-                params={"k_max": k},
-                mean_time_ms=elapsed,
-                std_time_ms=0.0,
-                max_velocity_error=max_err,
-                mean_velocity_error=mean_err,
-                max_constraint_violation=max_viol,
-                constraint_satisfaction_rate=sat_rate,
-                mean_scale=mean_scale,
-            ))
-            print(f"    k={k}: max_err={max_err:.4f}, mean_err={mean_err:.4f}, sat={sat_rate*100:.1f}%")
+            all_results.append(
+                BenchmarkResult(
+                    solver_name=f"Hybrid k={k}",
+                    n_samples=n_samples,
+                    params={"k_max": k},
+                    mean_time_ms=elapsed,
+                    std_time_ms=0.0,
+                    max_velocity_error=max_err,
+                    mean_velocity_error=mean_err,
+                    max_constraint_violation=max_viol,
+                    constraint_satisfaction_rate=sat_rate,
+                    mean_scale=mean_scale,
+                )
+            )
+            print(
+                f"    k={k}: max_err={max_err:.4f}, mean_err={mean_err:.4f}, sat={sat_rate*100:.1f}%"
+            )
 
     # ==========================================================================
     # Grid search (optional)
@@ -382,16 +397,16 @@ def main():
             }
 
         print(f"  Grid size: {np.prod([len(v) for v in param_grid.values()])} configurations")
-        grid_results = run_grid_search(
-            targets, jacobians, C, lower, upper, cpu_vels, param_grid
-        )
+        grid_results = run_grid_search(targets, jacobians, C, lower, upper, cpu_vels, param_grid)
 
         # Sort by mean error and print top 5
         grid_results.sort(key=lambda r: r.mean_velocity_error)
         print("\n  TOP 5 CONFIGURATIONS (by mean error):")
         for i, r in enumerate(grid_results[:5]):
-            print(f"    {i+1}. mean_err={r.mean_velocity_error:.4f}, max_err={r.max_velocity_error:.4f}, "
-                  f"sat={r.constraint_satisfaction_rate*100:.1f}% | {r.params}")
+            print(
+                f"    {i+1}. mean_err={r.mean_velocity_error:.4f}, max_err={r.max_velocity_error:.4f}, "
+                f"sat={r.constraint_satisfaction_rate*100:.1f}% | {r.params}"
+            )
 
         all_results.extend(grid_results[:5])
 
@@ -403,8 +418,8 @@ def main():
         print("-" * 70)
 
         # Generate problems with some near-singular Jacobians
-        stress_targets, stress_jacobians, stress_C, stress_lower, stress_upper = generate_batch_problems(
-            n_samples=n_samples, bound_scale=0.5, singularity_prob=0.3
+        stress_targets, stress_jacobians, stress_C, stress_lower, stress_upper = (
+            generate_batch_problems(n_samples=n_samples, bound_scale=0.5, singularity_prob=0.3)
         )
 
         stress_cpu_vels, stress_cpu_scales, _ = benchmark_cpu(
@@ -414,25 +429,35 @@ def main():
         for damping in [0.1, 0.15, 0.2]:
             print(f"  Running FI-PeSNS (damping={damping})...")
             vels, scales, elapsed = benchmark_fi_pesns(
-                stress_targets, stress_jacobians, stress_C, stress_lower, stress_upper,
-                k_max=15, mu0=1e-3, gamma=2.5, eta=0.1, damping=damping
+                stress_targets,
+                stress_jacobians,
+                stress_C,
+                stress_lower,
+                stress_upper,
+                k_max=15,
+                mu0=1e-3,
+                gamma=2.5,
+                eta=0.1,
+                damping=damping,
             )
             if vels:
                 max_err, mean_err, max_viol, sat_rate, mean_scale = compute_metrics(
                     stress_cpu_vels, vels, scales, stress_C, stress_lower, stress_upper
                 )
-                all_results.append(BenchmarkResult(
-                    solver_name=f"Stress damp={damping}",
-                    n_samples=n_samples,
-                    params={"damping": damping, "singularity_prob": 0.3},
-                    mean_time_ms=elapsed,
-                    std_time_ms=0.0,
-                    max_velocity_error=max_err,
-                    mean_velocity_error=mean_err,
-                    max_constraint_violation=max_viol,
-                    constraint_satisfaction_rate=sat_rate,
-                    mean_scale=mean_scale,
-                ))
+                all_results.append(
+                    BenchmarkResult(
+                        solver_name=f"Stress damp={damping}",
+                        n_samples=n_samples,
+                        params={"damping": damping, "singularity_prob": 0.3},
+                        mean_time_ms=elapsed,
+                        std_time_ms=0.0,
+                        max_velocity_error=max_err,
+                        mean_velocity_error=mean_err,
+                        max_constraint_violation=max_viol,
+                        constraint_satisfaction_rate=sat_rate,
+                        mean_scale=mean_scale,
+                    )
+                )
                 print(f"    damping={damping}: max_err={max_err:.4f}, sat={sat_rate*100:.1f}%")
 
     # ==========================================================================
@@ -450,26 +475,37 @@ def main():
 
     print("  Running FI-PeSNS (loose bounds)...")
     loose_vels, loose_scales, elapsed = benchmark_fi_pesns(
-        loose_targets, loose_jacobians, loose_C, loose_lower, loose_upper,
-        k_max=12, mu0=1e-3, gamma=2.5, eta=0.1
+        loose_targets,
+        loose_jacobians,
+        loose_C,
+        loose_lower,
+        loose_upper,
+        k_max=12,
+        mu0=1e-3,
+        gamma=2.5,
+        eta=0.1,
     )
     if loose_vels:
         max_err, mean_err, max_viol, sat_rate, mean_scale = compute_metrics(
             loose_cpu_vels, loose_vels, loose_scales, loose_C, loose_lower, loose_upper
         )
-        all_results.append(BenchmarkResult(
-            solver_name="Loose bounds (scale=10)",
-            n_samples=n_samples,
-            params={"bound_scale": 10.0},
-            mean_time_ms=elapsed,
-            std_time_ms=0.0,
-            max_velocity_error=max_err,
-            mean_velocity_error=mean_err,
-            max_constraint_violation=max_viol,
-            constraint_satisfaction_rate=sat_rate,
-            mean_scale=mean_scale,
-        ))
-        print(f"    Loose: max_err={max_err:.4f}, mean_err={mean_err:.4f} (expect <0.01 for unconstrained)")
+        all_results.append(
+            BenchmarkResult(
+                solver_name="Loose bounds (scale=10)",
+                n_samples=n_samples,
+                params={"bound_scale": 10.0},
+                mean_time_ms=elapsed,
+                std_time_ms=0.0,
+                max_velocity_error=max_err,
+                mean_velocity_error=mean_err,
+                max_constraint_violation=max_viol,
+                constraint_satisfaction_rate=sat_rate,
+                mean_scale=mean_scale,
+            )
+        )
+        print(
+            f"    Loose: max_err={max_err:.4f}, mean_err={mean_err:.4f} (expect <0.01 for unconstrained)"
+        )
 
     # Print final summary
     print_results(all_results)

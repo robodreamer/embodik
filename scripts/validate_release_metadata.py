@@ -38,9 +38,7 @@ def validate_release_metadata(project_root: Path = PROJECT_ROOT) -> str:
         raise ValueError("CMakeLists.txt must declare project(embodik VERSION ...)")
     cmake_version = cmake_match.group("version")
     if package_version != cmake_version:
-        raise ValueError(
-            f"version mismatch: pyproject={package_version}, cmake={cmake_version}"
-        )
+        raise ValueError(f"version mismatch: pyproject={package_version}, cmake={cmake_version}")
 
     changelog = (project_root / "CHANGELOG.md").read_text()
     heading_pattern = re.compile(

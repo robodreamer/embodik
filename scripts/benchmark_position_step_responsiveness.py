@@ -32,12 +32,12 @@ import embodik
 # ── constants ──────────────────────────────────────────────────────────────────
 CONTROL_HZ = 200
 MAX_CYCLES = 500
-TARGET_ERROR_M = 0.01       # convergence threshold
-TARGET_JUMP_M = 0.4         # how far the target jumps from initial EE pose
-DEFAULT_Q = np.array([0., -0.785, 0., -2.356, 0., 1.571, 0.785, 0.035, 0.035])
+TARGET_ERROR_M = 0.01  # convergence threshold
+TARGET_JUMP_M = 0.4  # how far the target jumps from initial EE pose
+DEFAULT_Q = np.array([0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785, 0.035, 0.035])
 MIN_DISTANCE_COLLISION = 0.03
 
-N_SEEDS = 5                  # number of random jump directions to average over
+N_SEEDS = 5  # number of random jump directions to average over
 
 
 def _setup_ros_package_path(urdf_path: pathlib.Path) -> None:
@@ -53,6 +53,7 @@ def _setup_ros_package_path(urdf_path: pathlib.Path) -> None:
 
 def _load_robot() -> embodik.RobotModel:
     from robot_descriptions.panda_description import URDF_PATH
+
     urdf_path = pathlib.Path(URDF_PATH)
     _setup_ros_package_path(urdf_path)
     return embodik.RobotModel(str(urdf_path))
@@ -74,7 +75,9 @@ def _make_solver(robot: embodik.RobotModel, with_collision: bool) -> embodik.Kin
     return solver
 
 
-def _random_target_pose(robot: embodik.RobotModel, q: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+def _random_target_pose(
+    robot: embodik.RobotModel, q: np.ndarray, rng: np.random.Generator
+) -> np.ndarray:
     """Return a target 4x4 pose TARGET_JUMP_M away from the EE at q."""
     robot.update_configuration(q)
     ee_pose = robot.get_frame_pose("panda_hand")
@@ -165,10 +168,15 @@ def parse_single_case(s: str) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark position_step responsiveness")
-    parser.add_argument("--single-case", type=str, default=None,
-                        help="Run one case: 'adaptive_dt=True,max_scale=5,ref_dist=0.05'")
-    parser.add_argument("--no-collision", action="store_true",
-                        help="Disable collision constraints for all cases")
+    parser.add_argument(
+        "--single-case",
+        type=str,
+        default=None,
+        help="Run one case: 'adaptive_dt=True,max_scale=5,ref_dist=0.05'",
+    )
+    parser.add_argument(
+        "--no-collision", action="store_true", help="Disable collision constraints for all cases"
+    )
     parser.add_argument("--position-gain", type=float, default=10.0)
     args = parser.parse_args()
 
@@ -180,7 +188,8 @@ def main() -> None:
     if args.single_case:
         params = parse_single_case(args.single_case)
         metrics = run_case(
-            robot, solver,
+            robot,
+            solver,
             adaptive_dt=bool(params.get("adaptive_dt", False)),
             max_scale=float(params.get("max_scale", 5.0)),
             ref_dist=float(params.get("ref_dist", 0.05)),
@@ -194,12 +203,12 @@ def main() -> None:
     # Full sweep
     sweep_cases = [
         # (adaptive_dt, max_scale, ref_dist)
-        (False, 1.0, 0.05),   # baseline
-        (True,  2.0, 0.05),
-        (True,  5.0, 0.05),
-        (True,  5.0, 0.02),
-        (True,  5.0, 0.10),
-        (True,  8.0, 0.05),
+        (False, 1.0, 0.05),  # baseline
+        (True, 2.0, 0.05),
+        (True, 5.0, 0.05),
+        (True, 5.0, 0.02),
+        (True, 5.0, 0.10),
+        (True, 8.0, 0.05),
         (True, 10.0, 0.05),
         (True, 10.0, 0.02),
     ]
@@ -211,8 +220,10 @@ def main() -> None:
         print(f"  [{i+1}/{len(sweep_cases)}] {label} ...", end="", flush=True)
         metrics = run_case(robot, solver, adt, ms, rd, args.position_gain, with_collision, rng)
         results[label] = metrics
-        print(f"  approach_cycles_mean={metrics['approach_cycles_mean']:.1f}  "
-              f"violations={metrics['collision_violation_count_mean']:.1f}")
+        print(
+            f"  approach_cycles_mean={metrics['approach_cycles_mean']:.1f}  "
+            f"violations={metrics['collision_violation_count_mean']:.1f}"
+        )
 
     # Save JSON
     out_dir = pathlib.Path(__file__).parent / "results"
@@ -220,11 +231,22 @@ def main() -> None:
     ts = time.strftime("%Y%m%d_%H%M%S")
     out_path = out_dir / f"position_step_bench_{ts}.json"
     with open(out_path, "w") as f:
-        json.dump({"config": {"control_hz": CONTROL_HZ, "max_cycles": MAX_CYCLES,
-                               "target_error_m": TARGET_ERROR_M, "target_jump_m": TARGET_JUMP_M,
-                               "n_seeds": N_SEEDS, "with_collision": with_collision,
-                               "position_gain": args.position_gain},
-                   "results": results}, f, indent=2)
+        json.dump(
+            {
+                "config": {
+                    "control_hz": CONTROL_HZ,
+                    "max_cycles": MAX_CYCLES,
+                    "target_error_m": TARGET_ERROR_M,
+                    "target_jump_m": TARGET_JUMP_M,
+                    "n_seeds": N_SEEDS,
+                    "with_collision": with_collision,
+                    "position_gain": args.position_gain,
+                },
+                "results": results,
+            },
+            f,
+            indent=2,
+        )
     print(f"\nResults saved to {out_path}")
 
     # Print summary table

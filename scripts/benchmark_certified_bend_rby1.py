@@ -329,12 +329,18 @@ def options_for(method, solver):
         o.primary_solve_mode = embodik.TaskSolveMode.MIN_ERROR
     elif method == "SCALE+MINERR_fb":
         o.primary_allow_min_error_fallback = True
-    elif method.startswith("CERTIFIED_BEND") or method == "CB_async30":
+    elif method.startswith("CERTIFIED_BEND") or method in (
+        "CB_async30",
+        "CB_rt",
+        "CB+MINERR_fb",
+    ):
         o.primary_solve_mode = embodik.TaskSolveMode.CERTIFIED_BEND
         o.bend_epsilon, o.bend_duration = BEND["epsilon"], BEND["duration"]
         o.bend_total_budget, o.bend_horizon = BEND["total_budget"], BEND["horizon"]
         if method.endswith("+band"):
             o.elastic_band = True
+        if method == "CB+MINERR_fb":
+            o.primary_allow_min_error_fallback = True
         if method == "CB_async30":
             # Deterministic equivalent of worker threads + a 0.3 s asynchronous commit (same results as threads).
             solver.configure_certified_bend(1.0, 30, False, False, 0, True)
@@ -352,6 +358,9 @@ def run_episode(args):
     o = options_for(method, solver)
     if method == "CB_async30":
         solver.set_certified_bend_workers([make_solver(scene)["solver"]])
+    elif method == "CB_rt":  # real-time config: 7 worker threads, 0.3 s async commit, non-blocking
+        solver.set_certified_bend_workers([make_solver(scene)["solver"] for _ in range(7)])
+        solver.configure_certified_bend(1.0, 30, False, True, 0, True, True)
     lo, hi = [np.asarray(x) for x in robot.get_joint_limits()]
     q = S["q0"].copy()
     pe, oe, ms, dmin, cm, perhand = [], [], [], [], [], []

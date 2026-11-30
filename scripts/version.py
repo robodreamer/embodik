@@ -41,7 +41,7 @@ def set_version(new_version: str):
         r'^version\s*=\s*["\'][^"\']+["\']',
         f'version = "{new_version}"',
         content,
-        flags=re.MULTILINE
+        flags=re.MULTILINE,
     )
 
     with open(pyproject_path, "w") as f:
@@ -83,20 +83,12 @@ def main():
     parser = argparse.ArgumentParser(
         description="Manage embodik package version",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__
+        epilog=__doc__,
     )
 
-    parser.add_argument(
-        "version",
-        nargs="?",
-        help="Set version to this value (e.g., 0.2.0)"
-    )
+    parser.add_argument("version", nargs="?", help="Set version to this value (e.g., 0.2.0)")
 
-    parser.add_argument(
-        "--bump",
-        choices=["patch", "minor", "major"],
-        help="Bump version by type"
-    )
+    parser.add_argument("--bump", choices=["patch", "minor", "major"], help="Bump version by type")
 
     args = parser.parse_args()
 

@@ -51,10 +51,13 @@ def configure(method, solver):
         "CB_async30",
         "CB_prior_accept1",
         "CB_tight",
+        "CB+MINERR_fb",
     ):
         o = b.step_options("CERTIFIED_BEND")
         if method == "CERTIFIED_BEND+band":
             o.elastic_band = True
+        if method == "CB+MINERR_fb":  # exploratory: CB composed with the min-error fallback
+            o.primary_allow_min_error_fallback = True
         if method == "CB_tight":
             o.bend_epsilon, o.bend_duration, o.bend_total_budget = 0.05, 1.0, 0.02
         if method in ("CB_async30", "CB_prior_accept1"):

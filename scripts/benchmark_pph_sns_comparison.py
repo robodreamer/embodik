@@ -22,6 +22,7 @@ try:
     import casadi as ca
     from embodik.gpu.casadi_fi_pesns import build_fi_pesns_single_task
     from embodik.gpu.casadi_pph_sns import build_pph_sns_single_task
+
     HAS_CASADI = True
 except ImportError:
     HAS_CASADI = False
@@ -63,7 +64,13 @@ def generate_test_problem(n_dof=7, task_dim=6, n_constraints=7, seed=42):
         lower = np.concatenate([lower, np.full(n_constraints - n_dof, -1.0)])
         upper = np.concatenate([upper, np.full(n_constraints - n_dof, 1.0)])
 
-    return J.astype(np.float64), target.astype(np.float64), C.astype(np.float64), lower.astype(np.float64), upper.astype(np.float64)
+    return (
+        J.astype(np.float64),
+        target.astype(np.float64),
+        C.astype(np.float64),
+        lower.astype(np.float64),
+        upper.astype(np.float64),
+    )
 
 
 def benchmark_solver_cpu(solver_fn, J, target, C, lower, upper, n_runs=100):
@@ -85,13 +92,13 @@ def benchmark_solver_cpu(solver_fn, J, target, C, lower, upper, n_runs=100):
     mean_violation = np.mean(constraint_violation)
 
     return {
-        'velocity': velocity,
-        'scales': scales,
-        'time_avg': np.mean(times),
-        'time_std': np.std(times),
-        'max_violation': max_violation,
-        'mean_violation': mean_violation,
-        'task_scale': float(scales[0]) if len(scales) > 0 else 1.0,
+        "velocity": velocity,
+        "scales": scales,
+        "time_avg": np.mean(times),
+        "time_std": np.std(times),
+        "max_violation": max_violation,
+        "mean_violation": mean_violation,
+        "task_scale": float(scales[0]) if len(scales) > 0 else 1.0,
     }
 
 
@@ -129,17 +136,19 @@ def benchmark_solver_gpu(cusadi_fn, J, target, C, lower, upper, n_runs=100):
 
     # Check constraint satisfaction
     C_np = C.astype(np.float64)
-    constraint_violation = np.maximum(0, lower - C_np @ velocity) + np.maximum(0, C_np @ velocity - upper)
+    constraint_violation = np.maximum(0, lower - C_np @ velocity) + np.maximum(
+        0, C_np @ velocity - upper
+    )
     max_violation = np.max(constraint_violation)
     mean_violation = np.mean(constraint_violation)
 
     return {
-        'velocity': velocity,
-        'time_avg': np.mean(times),
-        'time_std': np.std(times),
-        'max_violation': max_violation,
-        'mean_violation': mean_violation,
-        'task_scale': None,  # Not available from CusADi
+        "velocity": velocity,
+        "time_avg": np.mean(times),
+        "time_std": np.std(times),
+        "max_violation": max_violation,
+        "mean_violation": mean_violation,
+        "task_scale": None,  # Not available from CusADi
     }
 
 
@@ -188,14 +197,14 @@ def run_comparison(n_problems=10, n_runs=50):
 
     # Run benchmarks
     results = {
-        'fi_pesns_cpu': [],
-        'pph_sns_cpu': [],
-        'fi_pesns_gpu': [],
-        'pph_sns_gpu': [],
+        "fi_pesns_cpu": [],
+        "pph_sns_cpu": [],
+        "fi_pesns_gpu": [],
+        "pph_sns_gpu": [],
     }
 
     for i in range(n_problems):
-        print(f"Problem {i+1}/{n_problems}...", end=' ')
+        print(f"Problem {i+1}/{n_problems}...", end=" ")
         sys.stdout.flush()
 
         J, target, C, lower, upper = generate_test_problem(seed=i)
@@ -204,8 +213,8 @@ def run_comparison(n_problems=10, n_runs=50):
         fi_cpu = benchmark_solver_cpu(fi_pesns_fn, J, target, C, lower, upper, n_runs)
         pph_cpu = benchmark_solver_cpu(pph_sns_fn, J, target, C, lower, upper, n_runs)
 
-        results['fi_pesns_cpu'].append(fi_cpu)
-        results['pph_sns_cpu'].append(pph_cpu)
+        results["fi_pesns_cpu"].append(fi_cpu)
+        results["pph_sns_cpu"].append(pph_cpu)
 
         # GPU benchmarks
         if HAS_CUSADI:
@@ -213,9 +222,9 @@ def run_comparison(n_problems=10, n_runs=50):
             pph_gpu = benchmark_solver_gpu(pph_sns_cusadi, J, target, C, lower, upper, n_runs)
 
             if fi_gpu is not None:
-                results['fi_pesns_gpu'].append(fi_gpu)
+                results["fi_pesns_gpu"].append(fi_gpu)
             if pph_gpu is not None:
-                results['pph_sns_gpu'].append(pph_gpu)
+                results["pph_sns_gpu"].append(pph_gpu)
 
         print("✓")
 
@@ -232,10 +241,10 @@ def run_comparison(n_problems=10, n_runs=50):
         print(f"\n{solver_name.upper()}:")
         print("-" * 40)
 
-        times = [r['time_avg'] * 1000 for r in result_list]  # Convert to ms
-        max_violations = [r['max_violation'] for r in result_list]
-        mean_violations = [r['mean_violation'] for r in result_list]
-        task_scales = [r.get('task_scale', None) for r in result_list]
+        times = [r["time_avg"] * 1000 for r in result_list]  # Convert to ms
+        max_violations = [r["max_violation"] for r in result_list]
+        mean_violations = [r["mean_violation"] for r in result_list]
+        task_scales = [r.get("task_scale", None) for r in result_list]
         task_scales = [s for s in task_scales if s is not None]
 
         print(f"  Time: {np.mean(times):.2f} ± {np.std(times):.2f} ms")
@@ -245,16 +254,16 @@ def run_comparison(n_problems=10, n_runs=50):
             print(f"  Task Scale: {np.mean(task_scales):.3f} ± {np.std(task_scales):.3f}")
 
     # Direct comparison
-    if results['fi_pesns_cpu'] and results['pph_sns_cpu']:
+    if results["fi_pesns_cpu"] and results["pph_sns_cpu"]:
         print("\n" + "=" * 80)
         print("DIRECT COMPARISON (CPU)")
         print("=" * 80)
 
-        fi_times = [r['time_avg'] * 1000 for r in results['fi_pesns_cpu']]
-        pph_times = [r['time_avg'] * 1000 for r in results['pph_sns_cpu']]
+        fi_times = [r["time_avg"] * 1000 for r in results["fi_pesns_cpu"]]
+        pph_times = [r["time_avg"] * 1000 for r in results["pph_sns_cpu"]]
 
-        fi_viol = [r['max_violation'] for r in results['fi_pesns_cpu']]
-        pph_viol = [r['max_violation'] for r in results['pph_sns_cpu']]
+        fi_viol = [r["max_violation"] for r in results["fi_pesns_cpu"]]
+        pph_viol = [r["max_violation"] for r in results["pph_sns_cpu"]]
 
         print(f"  FI-PeSNS Time: {np.mean(fi_times):.2f} ms")
         print(f"  PPH-SNS Time: {np.mean(pph_times):.2f} ms")
@@ -269,16 +278,16 @@ def run_comparison(n_problems=10, n_runs=50):
         if viol_ratio > 0:
             print(f"  Violation Ratio (PPH/FI): {viol_ratio:.2f}x")
 
-    if results['fi_pesns_gpu'] and results['pph_sns_gpu']:
+    if results["fi_pesns_gpu"] and results["pph_sns_gpu"]:
         print("\n" + "=" * 80)
         print("DIRECT COMPARISON (GPU)")
         print("=" * 80)
 
-        fi_times = [r['time_avg'] * 1000 for r in results['fi_pesns_gpu']]
-        pph_times = [r['time_avg'] * 1000 for r in results['pph_sns_gpu']]
+        fi_times = [r["time_avg"] * 1000 for r in results["fi_pesns_gpu"]]
+        pph_times = [r["time_avg"] * 1000 for r in results["pph_sns_gpu"]]
 
-        fi_viol = [r['max_violation'] for r in results['fi_pesns_gpu']]
-        pph_viol = [r['max_violation'] for r in results['pph_sns_gpu']]
+        fi_viol = [r["max_violation"] for r in results["fi_pesns_gpu"]]
+        pph_viol = [r["max_violation"] for r in results["pph_sns_gpu"]]
 
         print(f"  FI-PeSNS Time: {np.mean(fi_times):.2f} ms")
         print(f"  PPH-SNS Time: {np.mean(pph_times):.2f} ms")
