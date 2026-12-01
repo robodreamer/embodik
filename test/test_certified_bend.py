@@ -642,3 +642,12 @@ def test_goal_change_with_pending_search_does_not_block_the_control_thread(tmp_p
             launched = k
     assert launched is not None
     assert worst < 0.5 * search_ms, (worst, search_ms)
+
+
+def test_executed_bend_keeps_the_collision_margin(tmp_path):
+    """Detour steps are checked exactly after the first-order collision rows (clearance guard)."""
+    _, solver, _ = _make_solver(tmp_path)
+    trace, results = _rollout(solver, _options(eik.TaskSolveMode.CERTIFIED_BEND), 200)
+    assert any(r.certified_bend_certificate_ok for r in results), "the bend never ran"
+    lowest = min(_clearances(tmp_path, trace))
+    assert lowest >= _MIN_DISTANCE - 2e-4

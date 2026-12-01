@@ -24,6 +24,7 @@
 #include <limits>
 
 #include <pinocchio/algorithm/frames.hpp>
+#include <pinocchio/algorithm/joint-configuration.hpp>
 #include <pinocchio/algorithm/kinematics.hpp>
 
 #include "kinematics_solver_internal.hpp"
@@ -42,6 +43,8 @@ constexpr int kMaxHorizonSteps = 400;
 constexpr int kMaxSearchBackoff = 4; // cooldown up to 16x the stall window
 // Async commit is rejected if any joint moved more than this since launch.
 constexpr double kStaleJointTolerance = 0.02; // rad
+constexpr double kBendClearanceTolerance = 1e-4; // m, as the solver's own collision tolerance
+constexpr int kBendBacktrackSteps = 6;
 
 long error_band(double error) {
   return static_cast<long>(std::floor(error / kErrorBand));
@@ -116,6 +119,50 @@ apply_certified_bend_options(const std::shared_ptr<Task> &task,
   PositionStepOptions scale_options = options;
   scale_options.primary_solve_mode = TaskSolveMode::kScale;
   return scale_options;
+}
+
+// Bend steps can be large (the target is a detour waypoint, not the stalled
+// goal), and the solver's collision rows are first order: a 0.1 rad step of a
+// 0.3 m link can end ~1 mm inside the margin (RB-Y1 shelf_var #5 in the
+// real-time run sat at 28.7 mm for hundreds of ticks). Detour steps therefore
+// get an exact post-step check: a step that ends below
+// min(margin - tolerance, distance before the step) is shortened along the
+// joint-space segment, or held, instead of being applied. Steps that start
+// inside the margin may recover as long as they do not get worse. The extra
+// scan only runs when the cheap broadphase test already says the step ends
+// below the margin, and it is not applied to direct (SCALE) continuation
+// steps, so a zero budget stays bit-identical to SCALE.
+void guard_bend_step_clearance(KinematicsSolver &solver,
+                               const Eigen::VectorXd &q_prev,
+                               PositionIKResult &r) {
+  const double margin = solver.get_collision_min_distance();
+  if (!(margin > 0.0) || r.q_solution.size() != q_prev.size()) {
+    return;
+  }
+  const double limit = margin - kBendClearanceTolerance;
+  if (!solver.collision_distance_below(r.q_solution, limit)) {
+    return;
+  }
+  const auto distance = [&](const Eigen::VectorXd &q) {
+    const auto d = solver.evaluate_min_collision_distance(q);
+    return d ? *d : std::numeric_limits<double>::infinity();
+  };
+  const double floor_distance = std::min(limit, distance(q_prev)) - 1e-6;
+  if (distance(r.q_solution) >= floor_distance) {
+    return; // not worse than where it started (recovery) or inside the limit
+  }
+  const auto &model = solver.robot()->model();
+  const Eigen::VectorXd target = r.q_solution;
+  double alpha = 0.5;
+  for (int i = 0; i < kBendBacktrackSteps; ++i, alpha *= 0.5) {
+    const Eigen::VectorXd trial =
+        pinocchio::interpolate(model, q_prev, target, alpha);
+    if (distance(trial) >= floor_distance) {
+      r.q_solution = trial;
+      return;
+    }
+  }
+  r.q_solution = q_prev; // safe hold
 }
 
 } // namespace
@@ -534,7 +581,10 @@ KinematicsSolver::run_certified_bend_rollout(
     const Eigen::Vector3d waypoint = certified_bend_waypoint(
         plan, cursor, certified_bend_frame_position(spec.frame, q),
         spec.max_phase_steps);
-    const PositionIKResult r = step(*this, q, pose_at(waypoint), spec.options);
+    PositionIKResult r = step(*this, q, pose_at(waypoint), spec.options);
+    if (plan.waypoints.size() > 1) {
+      guard_bend_step_clearance(*this, q, r);
+    }
     // A kCollisionViolated step holds q; it only costs rollout time.
     if (r.status == SolverStatus::kInvalidInput ||
         r.q_solution.size() != q.size()) {
@@ -878,6 +928,7 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
         max_phase_steps);
     const auto snapshot = capture_certified_bend_snapshot();
     PositionIKResult bent = step_here(current_q, pose_at(waypoint));
+    guard_bend_step_clearance(*this, current_q, bent);
     const double delta = std::max(0.0, error_at(bent.q_solution) - st.anchor);
     if (!(delta <= budget.epsilon)) {
       abort_reason = "epsilon";

@@ -43,6 +43,7 @@ NOMINAL_SLACK = (
     2e-4  # solver holds the margin to ~1e-4 m; below-nominal = more than 0.2 mm under it
 )
 LAT_TARGET_MS = 10.0
+SLOW_TICK_MS = 50.0
 
 
 class Franka:
@@ -178,12 +179,26 @@ def run_episode(rob, scene, method):
     viol = below = relaxed = viol_extra = commits = aborts = bend_ticks = first = 0
     first = None
     used = 0.0
+    slow = []
+    flag_relaxed = 0
     deadline = time.perf_counter()
     for k in range(rob.ticks):
         t0 = time.perf_counter()
         r = rob.step(ctx, q, goal, o)
         ms.append(1e3 * (time.perf_counter() - t0))
+        if ms[-1] > SLOW_TICK_MS:  # per-tick evidence for outliers
+            slow.append(
+                dict(
+                    tick=k,
+                    ms=round(ms[-1], 1),
+                    search_ms=round(float(r.certified_bend_search_time_ms), 2),
+                    pending=bool(r.certified_bend_search_pending),
+                    status=str(r.status),
+                    candidates=int(r.certified_bend_candidates_evaluated),
+                )
+            )
         q = np.asarray(r.q_solution, float)
+        flag_relaxed += int(solver.stall_handler_is_relaxed())
         # stall_handler_is_relaxed() stayed False while current_min_distance sat at 27 mm (see
         # known issues), so relaxation is read from the handler's current margin instead.
         relaxed += int(solver.stall_handler_current_min_distance() < rob.margin - NOMINAL_SLACK / 2)
@@ -213,7 +228,7 @@ def run_episode(rob, scene, method):
         idx=scene["idx"], family=scene["family"], robot=rob.name, method=method, success=success,
         time_to_goal=None if first is None else first * rob.dt, final_pos=float(pe[-1]),
         min_clearance=float(min(dmin)), viol_ticks=viol, below_nominal_ticks=below,
-        relax_ticks=relaxed, viol_extra_ticks=viol_extra,
+        relax_ticks=relaxed, relax_flag_ticks=flag_relaxed, slow_ticks=slow, viol_extra_ticks=viol_extra,
         ms_p50=float(np.percentile(ms_a, 50)), ms_p99=float(np.percentile(ms_a, 99)), ms_max=float(ms_a.max()),
         ms_over10=int((ms_a > LAT_TARGET_MS).sum()), ms_all=[round(x, 3) for x in ms_a],
         bend_commits=commits, bend_aborts=aborts, bend_ticks=bend_ticks, budget_used=used,
@@ -301,6 +316,7 @@ def main():
         p.add_argument("--methods", default=",".join(METHODS))
         p.add_argument("--limit", type=int, default=0)
         p.add_argument("--idx", default="")
+        p.add_argument("--repeat", type=int, default=1, help="repeat every episode (soak test)")
     p = sub.add_parser("report")
     p.add_argument("--results", required=True)
     a = ap.parse_args()
@@ -321,7 +337,7 @@ def main():
     t0 = time.time()
     if a.cmd == "run":
         for m in a.methods.split(","):
-            for sc in scenes:
+            for sc in [sc for sc in scenes for _ in range(a.repeat)]:
                 rows.append(run_episode(rob, sc, m))
                 print(m, sc["idx"], rows[-1]["success"], f"{time.time() - t0:.0f}s", flush=True)
                 (out / "results.json").write_text(json.dumps(rows))
