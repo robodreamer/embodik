@@ -39,7 +39,9 @@ RT_CONFIG = (
     True,
 )  # dt scale, commit delay, early stop, parallel, max cand, stall rec, nonblocking
 MARGIN_SLACK = 1e-3
-NOMINAL_SLACK = 2e-4  # solver holds the margin to ~1e-4 m; below-nominal = more than 0.2 mm under it
+NOMINAL_SLACK = (
+    2e-4  # solver holds the margin to ~1e-4 m; below-nominal = more than 0.2 mm under it
+)
 LAT_TARGET_MS = 10.0
 
 
@@ -182,7 +184,9 @@ def run_episode(rob, scene, method):
         r = rob.step(ctx, q, goal, o)
         ms.append(1e3 * (time.perf_counter() - t0))
         q = np.asarray(r.q_solution, float)
-        relaxed += int(solver.stall_handler_is_relaxed())
+        # stall_handler_is_relaxed() stayed False while current_min_distance sat at 27 mm (see
+        # known issues), so relaxation is read from the handler's current margin instead.
+        relaxed += int(solver.stall_handler_current_min_distance() < rob.margin - NOMINAL_SLACK / 2)
         d = float(mon.evaluate_min_collision_distance(q))
         dmin.append(d)
         viol += int(d < rob.margin - MARGIN_SLACK)
