@@ -17,7 +17,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <future>
+#include <condition_variable>
+#include <exception>
+#include <mutex>
+#include <thread>
 #include <limits>
 
 #include <pinocchio/algorithm/frames.hpp>
@@ -37,6 +40,8 @@ constexpr double kWaypointTolerance = 2e-2; // m: waypoint reached
 constexpr double kAmplitudeMargin = 0.9;    // fraction of epsilon used
 constexpr int kMaxHorizonSteps = 400;
 constexpr int kMaxSearchBackoff = 4; // cooldown up to 16x the stall window
+// Async commit is rejected if any joint moved more than this since launch.
+constexpr double kStaleJointTolerance = 0.02; // rad
 
 long error_band(double error) {
   return static_cast<long>(std::floor(error / kErrorBand));
@@ -55,16 +60,56 @@ void copy_bend_budget(Task &task, const PositionStepOptions &options) {
   task.setBendHorizon(options.bend_horizon);
 }
 
-/// Mirror apply_position_step_primary_task_options() for CERTIFIED_BEND:
-/// the option is copied onto the task (with its budget) unless the task is
-/// MIN_ERROR. Returns options with CERTIFIED_BEND mapped to SCALE.
+/// Per-call CERTIFIED_BEND options never stick: the task's mode and budget are
+/// put back when the call returns, so a later call with another
+/// primary_solve_mode does not bend. (A task whose own solve mode was set to
+/// CERTIFIED_BEND stays that way: that is an explicit task-level opt-in.)
+class BendOptionRestore {
+public:
+  BendOptionRestore() = default;
+  BendOptionRestore(const BendOptionRestore &) = delete;
+  BendOptionRestore &operator=(const BendOptionRestore &) = delete;
+  ~BendOptionRestore() {
+    for (auto it = saved_.rbegin(); it != saved_.rend(); ++it) {
+      it->task->setSolveMode(it->mode);
+      it->task->setBendEpsilon(it->epsilon);
+      it->task->setBendDuration(it->duration);
+      it->task->setBendTotalBudget(it->total);
+      it->task->setBendHorizon(it->horizon);
+    }
+  }
+  void save(const std::shared_ptr<Task> &task) {
+    for (const auto &entry : saved_) {
+      if (entry.task == task) {
+        return; // first (pre-call) values win
+      }
+    }
+    saved_.push_back({task, task->getSolveMode(), task->getBendEpsilon(),
+                      task->getBendDuration(), task->getBendTotalBudget(),
+                      task->getBendHorizon()});
+  }
+
+private:
+  struct Saved {
+    std::shared_ptr<Task> task;
+    TaskSolveMode mode;
+    double epsilon, duration, total, horizon;
+  };
+  std::vector<Saved> saved_;
+};
+
+/// Mirror apply_position_step_primary_task_options() for CERTIFIED_BEND for the
+/// duration of one call (see BendOptionRestore). Returns options with
+/// CERTIFIED_BEND mapped to SCALE.
 PositionStepOptions
 apply_certified_bend_options(const std::shared_ptr<Task> &task,
-                             const PositionStepOptions &options) {
+                             const PositionStepOptions &options,
+                             BendOptionRestore &restore) {
   if (options.primary_solve_mode != TaskSolveMode::kCertifiedBend) {
     return options;
   }
   if (task && task->getSolveMode() != TaskSolveMode::kMinError) {
+    restore.save(task);
     task->setSolveMode(TaskSolveMode::kCertifiedBend);
     copy_bend_budget(*task, options);
   }
@@ -125,7 +170,10 @@ double KinematicsSolver::certified_bend_budget_used() const {
   return certified_bend_state_ ? certified_bend_state_->budget_used : 0.0;
 }
 
-void KinematicsSolver::reset_certified_bend() { certified_bend_state_.reset(); }
+void KinematicsSolver::reset_certified_bend() {
+  certified_bend_state_.reset(); // cancels a pending search; never waits
+  certified_bend_task_budgets_.clear();
+}
 
 void KinematicsSolver::configure_certified_bend(double rollout_dt_scale,
                                                 int commit_delay_ticks,
@@ -145,7 +193,7 @@ void KinematicsSolver::configure_certified_bend(double rollout_dt_scale,
 
 void KinematicsSolver::set_certified_bend_workers(
     std::vector<std::shared_ptr<KinematicsSolver>> workers) {
-  certified_bend_state_.reset(); // joins any pending certificate first
+  certified_bend_state_.reset(); // cancels any pending certificate
   certified_bend_workers_.clear();
   for (auto &worker : workers) {
     if (worker && worker.get() != this) {
@@ -171,8 +219,9 @@ PositionIKResult KinematicsSolver::solve_position_step(
                                      options);
   }
   const auto task = get_task(frame_task_name);
+  BendOptionRestore option_restore;
   const PositionStepOptions effective =
-      apply_certified_bend_options(task, options);
+      apply_certified_bend_options(task, options, option_restore);
   const CertifiedBendModeScope scope(tasks_);
   const bool bend = task && scope.contains(task.get()) &&
                     task->hasBendBudget() &&
@@ -202,47 +251,70 @@ PositionIKResult KinematicsSolver::solve_position_step(
     return solve_position_step_entry(current_q, targets, options);
   }
   PositionStepOptions effective = options;
+  BendOptionRestore option_restore;
   for (const auto &target : targets) {
     effective = apply_certified_bend_options(get_task(target.task_name),
-                                             options);
+                                             options, option_restore);
   }
   if (effective.primary_solve_mode == TaskSolveMode::kCertifiedBend) {
     effective.primary_solve_mode = TaskSolveMode::kScale;
   }
   const CertifiedBendModeScope scope(tasks_);
   // One FrameTask target is bent per step; the others run plain SCALE. Keep
-  // the current bend task while it is off its goal (so its stall window is
-  // not reset), otherwise bend the eligible target that is farthest from its goal (the
-  // stalled task of a bimanual or whole-body command is the one with the
-  // remaining error, not necessarily the first one listed).
+  // the current bend task while it is off its goal and still has budget (so its
+  // stall window is not reset); otherwise bend the eligible target with the
+  // largest remaining error among tasks that still have budget. A task whose
+  // budget is spent, or whose searches keep failing, does not hold the slot.
   std::size_t bend_index = targets.size();
   double bend_error = -1.0;
   bool keep_current = false;
-  for (std::size_t i = 0; i < targets.size(); ++i) {
-    const auto task = get_task(targets[i].task_name);
-    if (!(task && scope.contains(task.get()) && task->hasBendBudget())) {
+  std::size_t demoted = targets.size();
+  for (int pass = 0; pass < 2 && bend_index == targets.size(); ++pass) {
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+      const auto task = get_task(targets[i].task_name);
+      if (!(task && scope.contains(task.get()) && task->hasBendBudget())) {
+        continue;
+      }
+      const auto frame_task = std::dynamic_pointer_cast<FrameTask>(task);
+      if (frame_task == nullptr) {
+        continue;
+      }
+      const Eigen::Vector3d goal = targets[i].target_pose.block<3, 1>(0, 3);
+      const double error =
+          (certified_bend_frame_position(frame_task->getFrameName(), current_q) -
+           goal)
+              .norm();
+      const auto budget_it = certified_bend_task_budgets_.find(targets[i].task_name);
+      const double used =
+          budget_it != certified_bend_task_budgets_.end() &&
+                  (budget_it->second.goal - goal).norm() <= 1e-9
+              ? budget_it->second.used
+              : 0.0;
+      if (!(task->getBendTotalBudget() - used > 0.0)) {
+        continue; // budget for this goal is spent
+      }
+      const bool is_current = certified_bend_state_ &&
+                              certified_bend_state_->task_name ==
+                                  targets[i].task_name;
+      if (is_current && pass == 0 && certified_bend_state_->failed_searches >= 2) {
+        demoted = i; // two uncertified searches in a row: let another task try
+        continue;
+      }
+      if (is_current && error > kGoalTolerance) {
+        bend_index = i;
+        keep_current = true;
+        break;
+      }
+      if (!keep_current && error > bend_error) {
+        bend_error = error;
+        bend_index = i;
+      }
+    }
+    if (bend_index == targets.size() && demoted != targets.size() && pass == 0) {
+      demoted = targets.size(); // nothing else eligible: the demoted task retries
       continue;
     }
-    const auto frame_task = std::dynamic_pointer_cast<FrameTask>(task);
-    if (frame_task == nullptr) {
-      continue;
-    }
-    const double error =
-        (certified_bend_frame_position(frame_task->getFrameName(), current_q) -
-         Eigen::Vector3d(targets[i].target_pose.block<3, 1>(0, 3)))
-            .norm();
-    const bool is_current = certified_bend_state_ &&
-                            certified_bend_state_->task_name ==
-                                targets[i].task_name;
-    if (is_current && error > kGoalTolerance) {
-      bend_index = i;
-      keep_current = true;
-      break;
-    }
-    if (!keep_current && error > bend_error) {
-      bend_error = error;
-      bend_index = i;
-    }
+    break;
   }
   if (bend_index == targets.size()) {
     certified_bend_state_.reset();
@@ -270,6 +342,17 @@ struct KinematicsSolver::CertifiedBendSnapshot {
   std::unordered_map<std::string, std::array<double, 2>> target_motion_blocks;
   bool target_geometry_moved = true;
   bool target_motion_observed = false;
+#ifdef PINOCCHIO_WITH_HPP_FCL
+  // Collision query results live in the robot's GeometryData, outside the
+  // position-step state. Scans (including evaluate_min_collision_distance and
+  // the rollouts) overwrite them and later steps read them back, so a restore
+  // on the same solver puts them back too. Not applied across solvers.
+  const KinematicsSolver *owner = nullptr;
+  bool has_geometry = false;
+  decltype(pinocchio::GeometryData::distanceRequests) distance_requests;
+  decltype(pinocchio::GeometryData::distanceResults) distance_results;
+  decltype(pinocchio::GeometryData::oMg) geometry_placements;
+#endif
 };
 
 std::shared_ptr<KinematicsSolver::CertifiedBendSnapshot>
@@ -280,6 +363,15 @@ KinematicsSolver::capture_certified_bend_snapshot() const {
   snapshot->target_motion_blocks = position_step_target_motion_blocks_;
   snapshot->target_geometry_moved = position_step_target_geometry_moved_;
   snapshot->target_motion_observed = position_step_target_motion_observed_;
+#ifdef PINOCCHIO_WITH_HPP_FCL
+  snapshot->owner = this;
+  if (const auto *geometry = robot_->collision_data()) {
+    snapshot->has_geometry = true;
+    snapshot->distance_requests = geometry->distanceRequests;
+    snapshot->distance_results = geometry->distanceResults;
+    snapshot->geometry_placements = geometry->oMg;
+  }
+#endif
   return snapshot;
 }
 
@@ -290,6 +382,17 @@ void KinematicsSolver::restore_certified_bend_snapshot(
   position_step_target_motion_blocks_ = snapshot.target_motion_blocks;
   position_step_target_geometry_moved_ = snapshot.target_geometry_moved;
   position_step_target_motion_observed_ = snapshot.target_motion_observed;
+#ifdef PINOCCHIO_WITH_HPP_FCL
+  if (snapshot.owner == this && snapshot.has_geometry) {
+    if (auto *geometry = robot_->collision_data()) {
+      if (geometry->distanceResults.size() == snapshot.distance_results.size()) {
+        geometry->distanceRequests = snapshot.distance_requests;
+        geometry->distanceResults = snapshot.distance_results;
+        geometry->oMg = snapshot.geometry_placements;
+      }
+    }
+  }
+#endif
 }
 
 Eigen::Vector3d
@@ -371,27 +474,36 @@ KinematicsSolver::certified_bend_candidates(const Eigen::Vector3d &position,
   return plans;
 }
 
-// A search whose rollouts run (or ran) on worker threads. The destructor
-// waits for them, so resetting the controller never leaves a thread running.
-struct KinematicsSolver::CertifiedBendPending {
+// Everything the rollout threads read or write. Threads hold a shared_ptr to
+// it (and to their worker solver), so an abandoned search can be dropped by the
+// control thread without waiting: the threads see `cancel`, stop at their next
+// step and release the memory themselves.
+struct KinematicsSolver::CertifiedBendSearch {
   std::vector<CertifiedBendPlan> plans;
   std::vector<CertifiedBendRolloutOutcome> outcomes;
-  std::vector<std::future<void>> futures;
   CertifiedBendRolloutSpec spec;
   CertifiedBendStepFn step;
   Eigen::VectorXd q0;
   Eigen::Vector3d position = Eigen::Vector3d::Zero();
   std::shared_ptr<CertifiedBendSnapshot> launch_state; // main solver at launch
   std::vector<std::size_t> order; // run order over plan indices
+  std::atomic<int> unfinished{0}; // rollout threads still running
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::exception_ptr error;
+};
+
+// Owner-side handle held by the controller state. Dropping it cancels the
+// search; it never waits for the threads.
+struct KinematicsSolver::CertifiedBendPending {
+  std::shared_ptr<CertifiedBendSearch> search;
   int waited = 0;
   bool joined = false;
   bool deferred = false; // run lazily at the join (non-threaded async)
 
   ~CertifiedBendPending() {
-    for (auto &future : futures) {
-      if (future.valid()) {
-        future.wait();
-      }
+    if (search && search->spec.cancel) {
+      search->spec.cancel->store(true, std::memory_order_relaxed);
     }
   }
 };
@@ -415,6 +527,10 @@ KinematicsSolver::run_certified_bend_rollout(
   };
   int steps = 0;
   for (; steps < spec.horizon_steps; ++steps) {
+    if (spec.cancel && spec.cancel->load(std::memory_order_relaxed)) {
+      outcome.steps = steps;
+      return outcome; // abandoned search
+    }
     const Eigen::Vector3d waypoint = certified_bend_waypoint(
         plan, cursor, certified_bend_frame_position(spec.frame, q),
         spec.max_phase_steps);
@@ -480,24 +596,27 @@ KinematicsSolver::start_certified_bend_search(
     const Eigen::Vector3d &position, CertifiedBendRolloutSpec spec,
     CertifiedBendStepFn step) {
   auto pending = std::make_shared<CertifiedBendPending>();
-  pending->plans = std::move(plans);
-  pending->outcomes.resize(pending->plans.size());
-  pending->spec = std::move(spec);
+  pending->search = std::make_shared<CertifiedBendSearch>();
+  CertifiedBendSearch &search = *pending->search;
+  search.plans = std::move(plans);
+  search.outcomes.resize(search.plans.size());
+  search.spec = std::move(spec);
+  search.spec.cancel = std::make_shared<std::atomic<bool>>(false);
   if (certified_bend_config_.prune) {
-    pending->spec.prune_bound = std::make_shared<std::atomic<double>>(
+    search.spec.prune_bound = std::make_shared<std::atomic<double>>(
         std::numeric_limits<double>::infinity());
   }
   {
     // Index 0 (the direct continuation) first, then the priority plans, then
     // the rest in generation order. Outcomes stay indexed by plan, so the
     // selection (and its tie-breaking) does not depend on the run order.
-    const std::size_t count = pending->plans.size();
+    const std::size_t count = search.plans.size();
     std::vector<char> used(count, 0);
-    pending->order.reserve(count);
+    search.order.reserve(count);
     const auto take = [&](std::size_t index) {
       if (index < count && !used[index]) {
         used[index] = 1;
-        pending->order.push_back(index);
+        search.order.push_back(index);
       }
     };
     take(0);
@@ -511,19 +630,18 @@ KinematicsSolver::start_certified_bend_search(
     }
   }
   if (certified_bend_config_.accept_first) {
-    pending->spec.stop_flag = std::make_shared<std::atomic<bool>>(false);
+    search.spec.stop_flag = std::make_shared<std::atomic<bool>>(false);
   }
-  pending->step = std::move(step);
-  pending->q0 = q0;
-  pending->position = position;
-  CertifiedBendPending *p = pending.get();
+  search.step = std::move(step);
+  search.q0 = q0;
+  search.position = position;
 
   if (certified_bend_workers_.empty()) {
     // Sequential on this solver; its state is restored after every rollout.
     const auto snapshot = capture_certified_bend_snapshot();
-    for (const std::size_t i : p->order) {
-      p->outcomes[i] =
-          run_certified_bend_rollout(p->plans[i], p->q0, p->spec, p->step);
+    for (const std::size_t i : search.order) {
+      search.outcomes[i] = run_certified_bend_rollout(
+          search.plans[i], search.q0, search.spec, search.step);
       restore_certified_bend_snapshot(*snapshot);
     }
     pending->joined = true;
@@ -532,60 +650,101 @@ KinematicsSolver::start_certified_bend_search(
 
   // Workers start every rollout from this solver's state at the launch tick
   // (stall handler, merit windows, previous velocity, collision caches).
-  pending->launch_state = capture_certified_bend_snapshot();
+  search.launch_state = capture_certified_bend_snapshot();
   if (!certified_bend_config_.parallel &&
       certified_bend_config_.commit_delay_ticks > 0) {
     pending->deferred = true; // same results as threads, computed at the join
     return pending;
   }
   const std::size_t workers =
-      std::min(certified_bend_workers_.size(), p->plans.size());
+      std::min(certified_bend_workers_.size(), search.plans.size());
+  if (!certified_bend_config_.parallel) {
+    for (std::size_t w = 0; w < workers; ++w) {
+      run_certified_bend_worker_share(certified_bend_workers_[w],
+                                      pending->search, w, workers);
+    }
+    pending->joined = true;
+    return pending;
+  }
+  search.unfinished.store(static_cast<int>(workers));
+  const auto counter = certified_bend_thread_guard_.counter;
+  counter->live.fetch_add(static_cast<int>(workers));
   for (std::size_t w = 0; w < workers; ++w) {
-    if (certified_bend_config_.parallel) {
-      pending->futures.push_back(std::async(
-          std::launch::async, &KinematicsSolver::run_certified_bend_worker_share,
-          certified_bend_workers_[w], p, w, workers));
-    } else {
-      run_certified_bend_worker_share(certified_bend_workers_[w], p, w,
-                                      workers);
+    try {
+    std::thread([worker = certified_bend_workers_[w], shared = pending->search,
+                 counter, w, workers] {
+      try {
+        run_certified_bend_worker_share(worker, shared, w, workers);
+      } catch (...) {
+        std::lock_guard<std::mutex> lock(shared->mutex);
+        shared->error = std::current_exception();
+      }
+      {
+        std::lock_guard<std::mutex> lock(shared->mutex);
+        shared->unfinished.fetch_sub(1);
+      }
+      shared->cv.notify_all();
+      {
+        std::lock_guard<std::mutex> lock(counter->mutex);
+        counter->live.fetch_sub(1);
+      }
+      counter->cv.notify_all();
+    }).detach();
+    } catch (const std::system_error &) {
+      // Could not start a thread: run this share here (rare; still correct).
+      search.unfinished.fetch_sub(1);
+      counter->live.fetch_sub(1);
+      run_certified_bend_worker_share(certified_bend_workers_[w],
+                                      pending->search, w, workers);
     }
   }
-  pending->joined = pending->futures.empty();
   return pending;
 }
 
 void KinematicsSolver::run_certified_bend_worker_share(
     const std::shared_ptr<KinematicsSolver> &worker,
-    CertifiedBendPending *pending, std::size_t index, std::size_t stride) {
+    const std::shared_ptr<CertifiedBendSearch> &search, std::size_t index,
+    std::size_t stride) {
+  // One share at a time per worker solver: a cancelled search may still be
+  // finishing its current step when the next search starts.
+  std::lock_guard<std::mutex> run_lock(worker->certified_bend_run_mutex_.mutex);
   // Re-point the snapshot's task entries at this worker's own tasks.
-  CertifiedBendSnapshot local = *pending->launch_state;
+  CertifiedBendSnapshot local = *search->launch_state;
   for (auto &state : local.position_step.task_states) {
     state.task = state.task != nullptr
                      ? worker->get_task(state.task->getName()).get()
                      : nullptr;
   }
-  for (std::size_t i = index; i < pending->plans.size(); i += stride) {
+  for (std::size_t i = index; i < search->plans.size(); i += stride) {
+    if (search->spec.cancel &&
+        search->spec.cancel->load(std::memory_order_relaxed)) {
+      return;
+    }
     worker->restore_certified_bend_snapshot(local); // identical start state
-    pending->outcomes[i] = worker->run_certified_bend_rollout(
-        pending->plans[i], pending->q0, pending->spec, pending->step);
+    search->outcomes[i] = worker->run_certified_bend_rollout(
+        search->plans[i], search->q0, search->spec, search->step);
   }
 }
 
 void KinematicsSolver::finish_certified_bend_search(
     CertifiedBendPending &pending) {
+  CertifiedBendSearch &search = *pending.search;
   if (pending.deferred) {
     pending.deferred = false;
     const std::size_t workers =
-        std::min(certified_bend_workers_.size(), pending.plans.size());
+        std::min(certified_bend_workers_.size(), search.plans.size());
     for (std::size_t w = 0; w < workers; ++w) {
-      run_certified_bend_worker_share(certified_bend_workers_[w], &pending, w,
-                                      workers);
+      run_certified_bend_worker_share(certified_bend_workers_[w],
+                                      pending.search, w, workers);
     }
   }
-  for (auto &future : pending.futures) {
-    future.get(); // rethrows a worker exception
+  {
+    std::unique_lock<std::mutex> lock(search.mutex);
+    search.cv.wait(lock, [&] { return search.unfinished.load() == 0; });
+    if (search.error) {
+      std::rethrow_exception(search.error); // a worker exception
+    }
   }
-  pending.futures.clear();
   pending.joined = true;
 }
 
@@ -606,10 +765,17 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
 
   if (!certified_bend_state_ || certified_bend_state_->task_name != task_name ||
       (certified_bend_state_->goal_position - goal).norm() > 1e-9) {
+    // Dropping the old state cancels its pending search without waiting.
     certified_bend_state_ = CertifiedBendState{};
     certified_bend_state_->task_name = task_name;
     certified_bend_state_->goal_position = goal;
     certified_bend_state_->has_goal = true;
+    // Budget is per task and goal: re-selecting a task keeps what it spent.
+    const auto spent = certified_bend_task_budgets_.find(task_name);
+    if (spent != certified_bend_task_budgets_.end() &&
+        (spent->second.goal - goal).norm() <= 1e-9) {
+      certified_bend_state_->budget_used = spent->second.used;
+    }
   }
   CertifiedBendState &st = *certified_bend_state_;
 
@@ -644,6 +810,7 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
   const auto commit_best = [&](CertifiedBendPending &pending, double anchor,
                                const std::vector<CertifiedBendRolloutOutcome>
                                    &outcomes) {
+    const CertifiedBendSearch &search = *pending.search;
     struct Score {
       bool certified = false;
       long band = 0;
@@ -692,7 +859,9 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
       st.elapsed = 0.0;
       st.integral = 0.0;
       st.last_delta = 0.0;
-      st.plan = pending.plans[best_index];
+      st.plan = search.plans[best_index];
+      st.certified_time =
+          static_cast<double>(outcomes[best_index].steps) * search.spec.tick;
       st.phase = 0;
       st.phase_steps = 0;
     } else {
@@ -730,6 +899,11 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
       if (st.phase + 1 >= st.plan.waypoints.size() && delta == 0.0) {
         st.active = false; // back on the goal and below the anchor
         st.recent_errors.clear();
+      } else if (st.elapsed + 1e-12 >= st.certified_time) {
+        // The rollout that certified this plan ended here, below the anchor's
+        // error band. Hand back to SCALE rather than run an uncertified tail.
+        st.active = false;
+        st.recent_errors.clear();
       }
     } else {
       restore_certified_bend_snapshot(*snapshot);
@@ -754,13 +928,7 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
       // Asynchronous certificate: SCALE keeps stepping until the commit tick.
       ++st.pending->waited;
       const auto rollouts_ready = [](const CertifiedBendPending &pd) {
-        for (const auto &future : pd.futures) {
-          if (future.valid() && future.wait_for(std::chrono::seconds(0)) !=
-                                    std::future_status::ready) {
-            return false;
-          }
-        }
-        return true;
+        return pd.search->unfinished.load() == 0;
       };
       // nonblocking_commit never waits for unfinished rollouts: the commit
       // slips to the first later tick on which they are done.
@@ -773,12 +941,16 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
         finish_certified_bend_search(*pending);
         // A certificate is only valid from the state it was rolled out from.
         const bool stale =
-            (certified_bend_frame_position(frame, current_q) - pending->position)
-                .norm() > kWaypointTolerance / 4.0;
+            (certified_bend_frame_position(frame, current_q) -
+             pending->search->position)
+                    .norm() > kWaypointTolerance / 4.0 ||
+            (current_q.size() == pending->search->q0.size() &&
+             (current_q - pending->search->q0).cwiseAbs().maxCoeff() >
+                 kStaleJointTolerance);
         if (stale) {
           ++st.failed_searches;
         } else {
-          commit_best(*pending, st.pending_anchor, pending->outcomes);
+          commit_best(*pending, st.pending_anchor, pending->search->outcomes);
         }
         search_ms += elapsed_ms(t0);
       }
@@ -838,13 +1010,14 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
           st.pending_anchor = anchor;
         } else {
           finish_certified_bend_search(*pending);
-          commit_best(*pending, anchor, pending->outcomes);
+          commit_best(*pending, anchor, pending->search->outcomes);
         }
         search_ms += elapsed_ms(t0);
       }
     }
   }
 
+  certified_bend_task_budgets_[task_name] = {goal, st.budget_used};
   result.certified_bend_enabled = true;
   result.certified_bend_certificate_ok = certificate_ok;
   result.certified_bend_aborted = !abort_reason.empty();
