@@ -35,6 +35,16 @@ enum class TaskSolveMode {
   /// This keeps more DOFs active, preventing premature task scale collapse.
   /// Uses proven defaults: delta_max=0.05, expand_rate=0.01, decay_rate=0.2.
   kScaleElastic = 2,
+  /// EXPERIMENTAL. SCALE with certified, budgeted regression of the task's
+  /// position error (see docs/certified_bend.md). Each velocity solve is
+  /// exactly SCALE; solve_position_step() may temporarily retarget the task
+  /// along a rolled-out detour when the task stalls and a short-horizon
+  /// rollout certifies that the detour pays back within the task's budget
+  /// (bend_epsilon, bend_duration, bend_total_budget, bend_horizon). Hard
+  /// limits, collision floors and CoM/support constraints are never relaxed.
+  /// Zero budgets reduce exactly to kScale. CPU kinematics solver only; the
+  /// acceleration solver rejects this mode.
+  kCertifiedBend = 3,
 };
 
 enum class CollisionTuningMode {
@@ -643,6 +653,16 @@ struct PositionStepOptions {
   /// scale collapse or NUMERICAL_ERROR under active collision/CoM constraints.
   /// Mirrors PositionIKOptions::primary_allow_min_error_fallback semantics.
   bool primary_allow_min_error_fallback = false;
+  /// EXPERIMENTAL certified-bend budget copied onto each active step target
+  /// task when primary_solve_mode == kCertifiedBend (same pattern as
+  /// primary_solve_mode). Units: bend_epsilon in metres of position-error
+  /// regression, bend_duration and bend_horizon in seconds, bend_total_budget
+  /// in metre-seconds (integral of the regression). Zero budgets reduce
+  /// exactly to SCALE.
+  double bend_epsilon = 0.0;
+  double bend_duration = 0.0;
+  double bend_total_budget = 0.0;
+  double bend_horizon = 1.0;
   /// Retry stalled or rejected, unchanged ordinary velocity commands once with strictly
   /// lower posture-only bands temporarily using MIN_ERROR. Primary targets,
   /// priorities and physical constraints are unchanged. Disabled by default.
@@ -735,6 +755,32 @@ struct PositionIKResult : public VelocitySolverResult {
   /// configuration because a stationary or soft-infeasible command exhausted
   /// useful progress. Callers may accept this non-success result as a hold.
   bool position_step_hold_active = false;
+
+  /// EXPERIMENTAL certified-bend diagnostics (names mirror elastic_band_*).
+  /// True when a CERTIFIED_BEND target with a nonzero budget was handled.
+  bool certified_bend_enabled = false;
+  /// True when this step executed toward a committed bend waypoint.
+  bool certified_bend_active = false;
+  /// Position-error regression above the bend anchor after this step (m).
+  double certified_bend_delta = 0.0;
+  /// True on the step where a candidate bend was certified and committed.
+  bool certified_bend_certificate_ok = false;
+  /// True when the runtime monitor aborted the bend on this step.
+  bool certified_bend_aborted = false;
+  /// Reason for the abort ("epsilon", "duration", "budget"), else empty.
+  std::string certified_bend_abort_reason;
+  /// Candidate rollouts evaluated on this step (0 when no search ran).
+  int certified_bend_candidates_evaluated = 0;
+  /// Index of the best-scoring candidate plan of this step's search, -1 if none.
+  int certified_bend_selected_plan = -1;
+  /// Rollout steps spent by this step's search over all candidates.
+  int certified_bend_rollout_steps = 0;
+  /// Integral regression budget consumed toward the current goal (m*s).
+  double certified_bend_budget_used = 0.0;
+  /// True while an asynchronous certificate is still running on workers.
+  bool certified_bend_search_pending = false;
+  /// Wall time spent launching, joining and committing certificates (ms).
+  double certified_bend_search_time_ms = 0.0;
 };
 
 /// Lightweight, derived bundle of diagnostics from a PositionIKResult.

@@ -741,6 +741,50 @@ void bind_kinematics_solver(nb::module_ &m) {
            &KinematicsSolver::elastic_band_is_expanded,
            "Return True if any joint has nonzero expansion.")
 
+      // Certified bend (EXPERIMENTAL; see docs/certified_bend.md)
+      .def("certified_bend_enabled", &KinematicsSolver::certified_bend_enabled,
+           "Return True if a task requests CERTIFIED_BEND with a nonzero "
+           "budget.")
+      .def("certified_bend_max_delta",
+           &KinematicsSolver::certified_bend_max_delta,
+           "Return the active bend's position-error regression above its "
+           "anchor (m); 0 when no bend is active.")
+      .def("certified_bend_is_expanded",
+           &KinematicsSolver::certified_bend_is_expanded,
+           "Return True while a committed bend is executing.")
+      .def("certified_bend_budget_used",
+           &KinematicsSolver::certified_bend_budget_used,
+           "Return the regression integral consumed toward the current goal "
+           "(m*s).")
+      .def("reset_certified_bend", &KinematicsSolver::reset_certified_bend,
+           "Clear certified-bend state and consumed budget.")
+      .def("configure_certified_bend", &KinematicsSolver::configure_certified_bend,
+           nb::arg("rollout_dt_scale") = 1.0, nb::arg("commit_delay_ticks") = 0,
+           nb::arg("early_stop") = false, nb::arg("parallel") = true,
+           nb::arg("max_candidates") = 0, nb::arg("rollout_stall_recovery") = true, nb::arg("nonblocking_commit") = false,
+           "Tune the certificate: coarser rollout dt, asynchronous commit "
+           "delay (with workers), early stop, threaded workers, candidate cap.")
+      .def("set_certified_bend_accept_first",
+           &KinematicsSolver::set_certified_bend_accept_first, nb::arg("enable"),
+           "Heuristic: the first rollout reaching the goal band ends the "
+           "search (default off).")
+      .def("set_certified_bend_plan_priority",
+           &KinematicsSolver::set_certified_bend_plan_priority,
+           nb::arg("indices"),
+           "Candidate plan indices rolled out first (after the direct "
+           "continuation). Changes only the run order, not the selection.")
+      .def("set_certified_bend_pruning",
+           &KinematicsSolver::set_certified_bend_pruning, nb::arg("enable"),
+           "Exact branch-and-bound on the certificate search (default on): "
+           "stop rollouts that can no longer be selected. Same result, less "
+           "work.")
+      .def("set_certified_bend_workers",
+           &KinematicsSolver::set_certified_bend_workers, nb::arg("workers"),
+           "Solvers (built like this one) that run certificate rollouts "
+           "concurrently; none means sequential rollouts on this solver.")
+      .def("certified_bend_worker_count",
+           &KinematicsSolver::certified_bend_worker_count)
+
       // CoM support-polygon constraint
       .def(
           "configure_com_constraint",

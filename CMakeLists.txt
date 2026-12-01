@@ -142,6 +142,7 @@ add_library(embodik_core SHARED
     cpp_core/src/kinematics_solver_constraints.cpp
     cpp_core/src/kinematics_solver_collision.cpp
     cpp_core/src/kinematics_solver_continuity.cpp
+    cpp_core/src/kinematics_solver_certified_bend.cpp
     cpp_core/src/kinematics_solver_velocity.cpp
     cpp_core/src/kinematics_solver_position_step.cpp
     cpp_core/src/pose_metrics.cpp
@@ -154,9 +155,11 @@ target_include_directories(embodik_core PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
+find_package(Threads REQUIRED)
 target_link_libraries(embodik_core PUBLIC
     Eigen3::Eigen
     pinocchio::pinocchio
+    Threads::Threads
 )
 
 if(EMBODIK_ENABLE_IPO AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")

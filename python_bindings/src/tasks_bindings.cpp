@@ -32,7 +32,8 @@ void bind_tasks(nb::module_ &m) {
   nb::enum_<TaskSolveMode>(m, "TaskSolveMode")
       .value("SCALE", TaskSolveMode::kScale)
       .value("MIN_ERROR", TaskSolveMode::kMinError)
-      .value("SCALE_ELASTIC", TaskSolveMode::kScaleElastic);
+      .value("SCALE_ELASTIC", TaskSolveMode::kScaleElastic)
+      .value("CERTIFIED_BEND", TaskSolveMode::kCertifiedBend);
 
   // Base Task class (abstract, so we don't expose constructor)
   nb::class_<Task>(m, "Task")
@@ -68,6 +69,20 @@ void bind_tasks(nb::module_ &m) {
                    "Whether task is active")
       .def_prop_rw("solve_mode", &Task::getSolveMode, &Task::setSolveMode,
                    "Task solve mode (SCALE or MIN_ERROR)")
+      .def_prop_rw("bend_epsilon", &Task::getBendEpsilon, &Task::setBendEpsilon,
+                   "CERTIFIED_BEND (experimental): max position-error "
+                   "regression above the stall anchor (m); 0 disables bending")
+      .def_prop_rw("bend_duration", &Task::getBendDuration,
+                   &Task::setBendDuration,
+                   "CERTIFIED_BEND (experimental): max time a bend may stay "
+                   "above the anchor (s); 0 disables bending")
+      .def_prop_rw("bend_total_budget", &Task::getBendTotalBudget,
+                   &Task::setBendTotalBudget,
+                   "CERTIFIED_BEND (experimental): regression integral budget "
+                   "per goal (m*s); 0 disables bending")
+      .def_prop_rw("bend_horizon", &Task::getBendHorizon, &Task::setBendHorizon,
+                   "CERTIFIED_BEND (experimental): certificate rollout "
+                   "horizon (s)")
       .def_prop_rw("allow_min_error_fallback", &Task::getAllowMinErrorFallback,
                    &Task::setAllowMinErrorFallback,
                    "Allow SCALE mode to fallback to MIN_ERROR when scale collapses")

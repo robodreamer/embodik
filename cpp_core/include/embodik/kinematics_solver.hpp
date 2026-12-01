@@ -17,7 +17,10 @@
 #include <embodik/pose_task_group.hpp>
 #include <embodik/robot_model.hpp>
 #include <embodik/sphere_broadphase.hpp>
+#include <atomic>
+#include <condition_variable>
 #include <embodik/tasks.hpp>
+#include <mutex>
 #include <embodik/types.hpp>
 #include <limits>
 #include <memory>
@@ -1011,6 +1014,88 @@ public:
   /// @return true if any joint has nonzero expansion.
   bool elastic_band_is_expanded() const;
 
+  // ========== Certified Bend (EXPERIMENTAL) ==========
+  //
+  // TaskSolveMode::kCertifiedBend lets solve_position_step() temporarily
+  // regress one FrameTask's position error, within its per-task budget
+  // (bend_epsilon, bend_duration, bend_total_budget, bend_horizon), when the
+  // task has stalled and a short-horizon rollout of a candidate detour
+  // certifies that the detour pays back. See docs/certified_bend.md.
+
+  /// @return true if a registered task requests CERTIFIED_BEND with a
+  /// nonzero budget.
+  bool certified_bend_enabled() const;
+
+  /// @return current position-error regression above the bend anchor (m);
+  /// 0 when no bend is active.
+  double certified_bend_max_delta() const;
+
+  /// @return true while a committed bend is being executed.
+  bool certified_bend_is_expanded() const;
+
+  /// @return integral regression budget consumed toward the current goal (m*s).
+  double certified_bend_budget_used() const;
+
+  /// Clear bend state (active bend, stall history and consumed budget).
+  void reset_certified_bend();
+
+  /// Tuning for the bend certificate (EXPERIMENTAL).
+  ///  - rollout_dt_scale (>= 1, rounded): candidate rollouts take that many
+  ///    inner iterations per step (max_steps), i.e. proportionally fewer calls
+  ///    per horizon.
+  ///  - commit_delay_ticks: with workers set and > 0, the certificate runs on
+  ///    worker threads while SCALE keeps stepping, and is committed exactly this
+  ///    many ticks after the stall was detected (deterministic; blocks only if
+  ///    the rollouts are not finished by then). 0 joins in the same tick.
+  ///  - early_stop: end a rollout once it is on its final waypoint and stuck.
+  ///  - parallel: run worker rollouts on threads (false runs them inline at
+  ///    the commit tick, with identical results).
+  ///  - max_candidates (> 0): keep only the first N candidate plans.
+  ///  - nonblocking_commit: with async workers, never block on unfinished
+  ///    rollouts; the commit slips to the first tick on which they are done
+  ///    (hard per-tick latency, but the commit tick is then timing dependent)
+  ///  - rollout_stall_recovery: keep the step's stall recovery on in rollouts
+  ///    (faithful to execution, but several times slower per rollout step).
+  void configure_certified_bend(double rollout_dt_scale = 1.0,
+                                int commit_delay_ticks = 0,
+                                bool early_stop = false, bool parallel = true,
+                                int max_candidates = 0,
+                                bool rollout_stall_recovery = true,
+                                bool nonblocking_commit = false);
+
+  /// Solvers used to run certificate rollouts concurrently. Each worker must be
+  /// built like this solver (same robot model copy, task names, collision and
+  /// limit configuration) and must not be used elsewhere; every rollout starts
+  /// from a copy of this solver's position-step state at the stall tick. With no workers, rollouts run
+  /// sequentially on this solver and restore its state.
+  /// Exact branch-and-bound on the certificate search (default on): stop a
+  /// rollout once its regression integral exceeds that of an already finished
+  /// rollout in the best error band, since it can no longer be selected.
+  void set_certified_bend_pruning(bool enable) {
+    certified_bend_config_.prune = enable;
+  }
+
+  /// Candidate plan indices to roll out first (after the direct continuation).
+  /// Only the run order changes: with exact pruning a good first guess makes
+  /// the remaining rollouts stop early, and the selection is unchanged.
+  void set_certified_bend_plan_priority(std::vector<int> indices) {
+    certified_bend_config_.plan_priority = std::move(indices);
+  }
+
+  /// Heuristic early cutoff (default off): the first rollout that ends in a
+  /// lower error band than the stall anchor (a certified detour) ends the search
+  /// and the other rollouts stop. Combined with
+  /// set_certified_bend_plan_priority this runs only a couple of rollouts, but
+  /// the chosen detour is no longer the minimum-regression one. The commit is
+  /// still certified and monitored, so hard constraints are unaffected.
+  void set_certified_bend_accept_first(bool enable) {
+    certified_bend_config_.accept_first = enable;
+  }
+
+  void set_certified_bend_workers(
+      std::vector<std::shared_ptr<KinematicsSolver>> workers);
+  std::size_t certified_bend_worker_count() const;
+
   /**
    * @brief Configure a CoM support-polygon constraint (inequality).
    *
@@ -1361,6 +1446,13 @@ public:
   std::optional<double> evaluate_min_collision_distance(
       const Eigen::VectorXd &current_q = Eigen::VectorXd());
 
+  /// True when some active collision pair is closer than `threshold`.
+  /// Same answer as `evaluate_min_collision_distance(q) < threshold`, but pairs
+  /// that the sphere broadphase certifies to be farther than the threshold are
+  /// skipped and the scan stops at the first violating pair.
+  bool collision_distance_below(const Eigen::VectorXd &current_q,
+                                double threshold);
+
   /**
    * @brief Retrieve the list of currently active collision pairs (after
    * include/exclude filtering).
@@ -1514,6 +1606,212 @@ private:
   PositionIKResult solve_position_step_impl(
       const Eigen::VectorXd &current_q, const std::vector<TaskTarget> &targets,
       const PositionStepOptions &options);
+  /// Unchanged public solve_position_step() bodies, called by the
+  /// certified-bend layer (and by its candidate rollouts).
+  PositionIKResult solve_position_step_entry(
+      const Eigen::VectorXd &current_q, const Eigen::Matrix4d &target_pose,
+      const std::string &frame_task_name, const PositionStepOptions &options);
+  PositionIKResult solve_position_step_entry(
+      const Eigen::VectorXd &current_q, const std::vector<TaskTarget> &targets,
+      const PositionStepOptions &options);
+
+  // ---- Certified bend (EXPERIMENTAL) ----
+  /// Maps CERTIFIED_BEND tasks to SCALE for the lifetime of the scope so the
+  /// velocity and position-step internals only ever see existing modes.
+  class CertifiedBendModeScope {
+  public:
+    explicit CertifiedBendModeScope(
+        const std::vector<std::shared_ptr<Task>> &tasks);
+    ~CertifiedBendModeScope();
+    CertifiedBendModeScope(const CertifiedBendModeScope &) = delete;
+    CertifiedBendModeScope &operator=(const CertifiedBendModeScope &) = delete;
+    /// True when the task requested CERTIFIED_BEND on scope entry.
+    bool contains(const Task *task) const;
+
+  private:
+    std::vector<Task *> flipped_;
+  };
+
+  /// Committed or candidate detour: position waypoints visited in order,
+  /// ending at the goal.
+  struct CertifiedBendPlan {
+    std::vector<Eigen::Vector3d> waypoints;
+  };
+
+  struct CertifiedBendPending;
+  struct CertifiedBendSearch;
+  struct CertifiedBendState {
+    std::string task_name;
+    Eigen::Vector3d goal_position = Eigen::Vector3d::Zero();
+    bool has_goal = false;
+    std::vector<double> recent_errors;
+    int search_cooldown = 0;
+    int failed_searches = 0;
+    double pending_anchor = 0.0;
+    double budget_used = 0.0;
+    bool active = false;
+    double anchor = 0.0;
+    double elapsed = 0.0;
+    double integral = 0.0;
+    double last_delta = 0.0;
+    // Seconds of the committed plan that were rolled out; execution hands back
+    // to SCALE once it has run this long (it never runs past what was certified).
+    double certified_time = 0.0;
+    CertifiedBendPlan plan;
+    std::size_t phase = 0;
+    int phase_steps = 0;
+    std::shared_ptr<CertifiedBendPending> pending;
+  };
+
+  /// Execution/rollout cursor over a plan (shared so rollouts and execution
+  /// advance waypoints by the same rule).
+  struct CertifiedBendCursor {
+    std::size_t phase = 0;
+    int phase_steps = 0;
+  };
+
+  /// Position-step state plus the command-motion tracking that candidate
+  /// rollouts disturb by retargeting the task.
+  struct CertifiedBendSnapshot;
+  std::shared_ptr<CertifiedBendSnapshot> capture_certified_bend_snapshot() const;
+  void restore_certified_bend_snapshot(const CertifiedBendSnapshot &snapshot);
+
+  struct CertifiedBendBudget {
+    double epsilon = 0.0;
+    double duration = 0.0;
+    double total_budget = 0.0;
+    double horizon = 0.0;
+  };
+
+  /// One solve_position_step_entry() call on the given solver with the bent
+  /// task retargeted to `pose` (value-captured so rollouts can run on threads).
+  using CertifiedBendStepFn = std::function<PositionIKResult(
+      KinematicsSolver &, const Eigen::VectorXd &, const Eigen::Matrix4d &,
+      const PositionStepOptions &)>;
+
+  struct CertifiedBendRolloutSpec {
+    std::string frame;
+    Eigen::Vector3d goal = Eigen::Vector3d::Zero();
+    Eigen::Matrix4d goal_pose = Eigen::Matrix4d::Identity();
+    PositionStepOptions options; // rollout options (scaled dt)
+    double anchor = 0.0;
+    double remaining = 0.0;
+    double epsilon = 0.0;
+    double duration = 0.0;
+    double tick = 0.0; // seconds per rollout step
+    int horizon_steps = 1;
+    int max_phase_steps = 5;
+    bool early_stop = true;
+    // Smallest integral of a finished rollout that reached the goal band;
+    // rollouts that exceed it cannot be selected and stop early. Null = off.
+    std::shared_ptr<std::atomic<double>> prune_bound;
+    // Set by the first certified rollout when accept_first is on.
+    std::shared_ptr<std::atomic<bool>> stop_flag;
+    // Set when the owning search is abandoned (goal change, reset): rollouts
+    // stop at their next step and the control thread never waits for them.
+    std::shared_ptr<std::atomic<bool>> cancel;
+  };
+  struct CertifiedBendRolloutOutcome {
+    bool feasible = false;
+    double final_error = std::numeric_limits<double>::infinity();
+    double integral = 0.0;
+    int steps = 0;
+  };
+  struct CertifiedBendConfig {
+    double rollout_dt_scale = 1.0;
+    int commit_delay_ticks = 0;
+    bool early_stop = false;
+    bool parallel = true;
+    int max_candidates = 0;
+    bool rollout_stall_recovery = true;
+    bool nonblocking_commit = false;
+    bool prune = true;
+    bool accept_first = false;
+    std::vector<int> plan_priority;
+  };
+
+  PositionIKResult solve_position_step_certified_bend(
+      const Eigen::VectorXd &current_q, const std::string &task_name,
+      const Eigen::Matrix4d &goal_pose, const PositionStepOptions &options,
+      const CertifiedBendStepFn &step);
+  /// Rolls one candidate plan out on this solver (worker or main).
+  CertifiedBendRolloutOutcome run_certified_bend_rollout(
+      const CertifiedBendPlan &plan, const Eigen::VectorXd &q0,
+      const CertifiedBendRolloutSpec &spec, const CertifiedBendStepFn &step);
+  std::shared_ptr<CertifiedBendPending> start_certified_bend_search(
+      std::vector<CertifiedBendPlan> plans, const Eigen::VectorXd &q0,
+      const Eigen::Vector3d &position, CertifiedBendRolloutSpec spec,
+      CertifiedBendStepFn step);
+  void finish_certified_bend_search(CertifiedBendPending &pending);
+  static void run_certified_bend_worker_share(
+      const std::shared_ptr<KinematicsSolver> &worker,
+      const std::shared_ptr<CertifiedBendSearch> &search, std::size_t index,
+      std::size_t stride);
+  Eigen::Vector3d certified_bend_frame_position(const std::string &frame_name,
+                                                const Eigen::VectorXd &q);
+  Eigen::Vector3d certified_bend_waypoint(const CertifiedBendPlan &plan,
+                                          CertifiedBendCursor &cursor,
+                                          const Eigen::Vector3d &position,
+                                          int max_phase_steps) const;
+  std::vector<CertifiedBendPlan> certified_bend_candidates(
+      const Eigen::Vector3d &position, const Eigen::Vector3d &goal,
+      double anchor, double epsilon) const;
+
+  /// Counts detached rollout threads of this solver. Abandoned searches are
+  /// cancelled, never joined on the control thread; only the destructor waits
+  /// (declared first so it is destroyed last, after the state cancelled them).
+  struct CertifiedBendThreadGuard {
+    struct Counter {
+      std::atomic<int> live{0};
+      std::mutex mutex;
+      std::condition_variable cv;
+    };
+    std::shared_ptr<Counter> counter = std::make_shared<Counter>();
+    CertifiedBendThreadGuard() = default;
+    CertifiedBendThreadGuard(const CertifiedBendThreadGuard &) = delete;
+    CertifiedBendThreadGuard &operator=(const CertifiedBendThreadGuard &) = delete;
+    // Moving the solver hands its live-thread counter to the new owner.
+    CertifiedBendThreadGuard(CertifiedBendThreadGuard &&other) noexcept
+        : counter(std::move(other.counter)) {
+      other.counter = std::make_shared<Counter>();
+    }
+    CertifiedBendThreadGuard &operator=(CertifiedBendThreadGuard &&other) noexcept {
+      if (this != &other) {
+        {
+          std::unique_lock<std::mutex> lock(counter->mutex);
+          counter->cv.wait(lock, [this] { return counter->live.load() == 0; });
+        }
+        counter = std::move(other.counter);
+        other.counter = std::make_shared<Counter>();
+      }
+      return *this;
+    }
+    ~CertifiedBendThreadGuard() {
+      std::unique_lock<std::mutex> lock(counter->mutex);
+      counter->cv.wait(lock, [this] { return counter->live.load() == 0; });
+    }
+  };
+  /// Per-task bend budget for the current goal, so alternating the bent task
+  /// of a multi-target call does not refill it.
+  struct CertifiedBendTaskBudget {
+    Eigen::Vector3d goal = Eigen::Vector3d::Zero();
+    double used = 0.0;
+  };
+  CertifiedBendThreadGuard certified_bend_thread_guard_;
+  /// Serialises rollout shares that run on this solver as a worker.
+  struct CertifiedBendRunMutex {
+    std::mutex mutex;
+    CertifiedBendRunMutex() = default;
+    CertifiedBendRunMutex(CertifiedBendRunMutex &&) noexcept {}
+    CertifiedBendRunMutex &operator=(CertifiedBendRunMutex &&) noexcept { return *this; }
+  };
+  CertifiedBendRunMutex certified_bend_run_mutex_;
+  std::unordered_map<std::string, CertifiedBendTaskBudget>
+      certified_bend_task_budgets_;
+  CertifiedBendConfig certified_bend_config_;
+  std::vector<std::shared_ptr<KinematicsSolver>> certified_bend_workers_;
+  std::optional<CertifiedBendState> certified_bend_state_;
+  std::unique_ptr<pinocchio::Data> certified_bend_fk_data_;
   /// Immutable outer-command corridor, independent of movable diagnostic captures.
   /// Scalar configuration coordinates use the existing nv-to-nq mapping.
   struct PositionStepSeedCorridor {

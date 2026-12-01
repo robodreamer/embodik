@@ -2482,6 +2482,14 @@ PositionIKResult KinematicsSolver::solve_position_step_with_preferred_lock(
 PositionIKResult KinematicsSolver::solve_position(
     const Eigen::VectorXd &seed_q, const Eigen::Matrix4d &target_pose,
     const std::string &frame_name, const PositionIKOptions &options) {
+  if (options.primary_solve_mode == TaskSolveMode::kCertifiedBend) {
+    // Certified bending is a solve_position_step() feature; iterative
+    // solve_position() treats CERTIFIED_BEND exactly as SCALE.
+    PositionIKOptions scale_options = options;
+    scale_options.primary_solve_mode = TaskSolveMode::kScale;
+    return solve_position(seed_q, target_pose, frame_name, scale_options);
+  }
+  const CertifiedBendModeScope certified_bend_scope(tasks_);
 
   PositionIKResult result;
   result.status = SolverStatus::kSuccess;
@@ -3296,7 +3304,7 @@ void KinematicsSolver::record_position_step_trace(const PositionIKResult &result
   last_problem_trace_.position_hold_active = result.position_step_hold_active;
 }
 
-PositionIKResult KinematicsSolver::solve_position_step(
+PositionIKResult KinematicsSolver::solve_position_step_entry(
     const Eigen::VectorXd &current_q, const Eigen::Matrix4d &target_pose,
     const std::string &frame_task_name, const PositionStepOptions &options) {
   const auto started = std::chrono::steady_clock::now();
@@ -3345,7 +3353,7 @@ PositionIKResult KinematicsSolver::solve_position_step(
   return finish(std::move(result));
 }
 
-PositionIKResult KinematicsSolver::solve_position_step(
+PositionIKResult KinematicsSolver::solve_position_step_entry(
     const Eigen::VectorXd &current_q, const std::vector<TaskTarget> &targets,
     const PositionStepOptions &options) {
   const auto started = std::chrono::steady_clock::now();
@@ -3678,9 +3686,16 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
   // repeated calls preserve accumulated stall counters so detection works
   // across successive single-step solve_position_step calls.
   if (options.stall_recovery) {
-    const double nominal =
-        get_collision_min_distance() > 0.0 ? get_collision_min_distance() : 0.0;
-    enable_stall_handler(nominal);
+    // While the handler has relaxed the live margin, that value is its own
+    // state, not the user's nominal: re-registering it as nominal would make
+    // the relaxation permanent (the handler would restore to the relaxed
+    // value and stall_handler_is_relaxed() would read false).
+    if (!stall_config_.enabled || !stall_handler_is_relaxed()) {
+      const double nominal = get_collision_min_distance() > 0.0
+                                 ? get_collision_min_distance()
+                                 : 0.0;
+      enable_stall_handler(nominal);
+    }
   }
 
   if (options.elastic_band && !elastic_band_config_.enabled) {
@@ -4690,9 +4705,10 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
       (result.stall_escape_count > 0 ||
        result.collision_rejection_count > 0 ||
        recovery_inside_collision_margin)) {
-    auto final_dist = evaluate_min_collision_distance(q);
-    if (final_dist.has_value() && std::isfinite(*final_dist) &&
-        *final_dist < collision_constraint_->min_distance - kCollisionTolerance) {
+    // Only the comparison matters here: skip pairs the broadphase certifies
+    // farther than the margin instead of an exact scan of every pair.
+    if (collision_distance_below(
+            q, collision_constraint_->min_distance - kCollisionTolerance)) {
       recovery_inside_collision_margin = true;
     }
   }
@@ -5259,9 +5275,16 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
   // repeated calls preserve accumulated stall counters so detection works
   // across successive single-step solve_position_step calls.
   if (options.stall_recovery) {
-    const double nominal =
-        get_collision_min_distance() > 0.0 ? get_collision_min_distance() : 0.0;
-    enable_stall_handler(nominal);
+    // While the handler has relaxed the live margin, that value is its own
+    // state, not the user's nominal: re-registering it as nominal would make
+    // the relaxation permanent (the handler would restore to the relaxed
+    // value and stall_handler_is_relaxed() would read false).
+    if (!stall_config_.enabled || !stall_handler_is_relaxed()) {
+      const double nominal = get_collision_min_distance() > 0.0
+                                 ? get_collision_min_distance()
+                                 : 0.0;
+      enable_stall_handler(nominal);
+    }
   }
 
   if (options.elastic_band && !elastic_band_config_.enabled) {
@@ -7247,9 +7270,10 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
       (result.stall_escape_count > 0 ||
        result.collision_rejection_count > 0 ||
        recovery_inside_collision_margin)) {
-    auto final_dist = evaluate_min_collision_distance(q);
-    if (final_dist.has_value() && std::isfinite(*final_dist) &&
-        *final_dist < collision_constraint_->min_distance - kCollisionTolerance) {
+    // Only the comparison matters here: skip pairs the broadphase certifies
+    // farther than the margin instead of an exact scan of every pair.
+    if (collision_distance_below(
+            q, collision_constraint_->min_distance - kCollisionTolerance)) {
       recovery_inside_collision_margin = true;
     }
   }
