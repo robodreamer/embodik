@@ -117,6 +117,15 @@ pixi run docs-build
 For releases: run tests and build first, bump with `pixi run version --bump <patch|minor|major>`,
 sync `pixi.toml` with `pyproject.toml` if needed, update `CHANGELOG.md`, then tag and publish.
 
+## Software Factory Gates
+
+- **Core pin:** `factory-core` commit `5cc9d99` (full SHA in `.github/workflows/`). Update the pin deliberately, in its own PR.
+- **Live PR gates:** `evidence-bundle` (six-section PR body), `shadow-review` (structured review comment with an approving verdict) and `commit-identity` (author and committer emails).
+- **`ALLOWED_COMMIT_EMAILS`:** repository variable listing the emails allowed as commit author and committer (comma separated, case-insensitive). Empty or unset fails the gate.
+- **Intake:** issues labeled `factory` use `.github/ISSUE_TEMPLATE/factory.yml`.
+
+---
+
 ## GitHub Actions Cost Policy
 
 Default automation is intentionally targeted to reduce maintainer spend:

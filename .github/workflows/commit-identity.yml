@@ -1,0 +1,29 @@
+name: Commit Identity
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  commit-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # actions/checkout v4.2.2, pinned to a commit SHA
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the checker
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: robodreamer/factory-core
+          ref: 5cc9d99927a1a15b05d88104b599fdfb4f6403f7
+          path: factory-core
+          persist-credentials: false
+      - name: Check commit identity (author and committer)
+        env:
+          ALLOWED_COMMIT_EMAILS: ${{ vars.ALLOWED_COMMIT_EMAILS }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash factory-core/scripts/check_commit_identity.sh --range "${PR_BASE_SHA}..${PR_HEAD_SHA}"

@@ -1,0 +1,70 @@
+name: Factory task
+description: Hand a scoped piece of work to the software factory pipeline (see intake.md in factory-core).
+title: "factory: "
+labels:
+  - factory
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill in the fields below; see the intake contract (`intake.md` in `factory-core`) for how the issue is picked up.
+        Keep it generic: no secrets, customer or company details, local paths or private links.
+  - type: textarea
+    id: intent
+    attributes:
+      label: Intent
+      description: One or two sentences. What should this change achieve, and why?
+    validations:
+      required: true
+  - type: input
+    id: target-repo
+    attributes:
+      label: Target repo
+      description: The repository the work lands in, as owner/name.
+      placeholder: owner/name
+    validations:
+      required: true
+  - type: textarea
+    id: target-files
+    attributes:
+      label: Target files
+      description: Files, directories or areas expected to change, and context worth reading first.
+    validations:
+      required: false
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and acceptance criteria
+      description: A checklist of concrete, checkable outcomes, plus what is explicitly out of scope.
+      placeholder: |
+        - [ ] First checkable outcome
+        - [ ] Second checkable outcome
+        Out of scope: ...
+    validations:
+      required: true
+  - type: dropdown
+    id: risk-tier
+    attributes:
+      label: Risk tier
+      description: Your estimate, see review/risk-tiers.md. The plan sets the final tier and rounds up when unsure.
+      options:
+        - low
+        - medium
+        - high
+        - always-human
+    validations:
+      required: false
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: How success is proven, for example commands, tests, plots or scenarios.
+    validations:
+      required: false
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and notes
+      description: Boundaries, priorities and links. Never secrets or private details.
+    validations:
+      required: false

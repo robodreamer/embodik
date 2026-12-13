@@ -1,0 +1,12 @@
+name: Evidence Bundle
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  evidence-bundle:
+    uses: robodreamer/factory-core/.github/workflows/evidence-bundle.yml@5cc9d99927a1a15b05d88104b599fdfb4f6403f7
+    with:
+      core-repository: robodreamer/factory-core
+      core-ref: 5cc9d99927a1a15b05d88104b599fdfb4f6403f7
