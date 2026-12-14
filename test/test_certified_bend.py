@@ -426,3 +426,26 @@ def test_pruned_search_selects_the_same_detour_as_exhaustive_search(tmp_path, wo
     assert any(traces[0][1]), "a detour must have been committed"
     assert np.array_equal(traces[0][0], traces[1][0])
     assert traces[0][1] == traces[1][1]
+
+
+def test_plan_priority_only_changes_run_order_not_the_selection(tmp_path):
+    traces = []
+    for priority in ([], [3, 1, 2]):
+        _, solver = _make_solver_with_workers(tmp_path, 0)
+        solver.set_certified_bend_plan_priority(priority)
+        trace, results = _rollout(solver, _options(eik.TaskSolveMode.CERTIFIED_BEND), 200)
+        traces.append(trace)
+    assert np.array_equal(traces[0], traces[1])
+
+
+def test_accept_first_runs_fewer_rollout_steps_and_still_reaches_goal(tmp_path):
+    steps = {}
+    for accept in (False, True):
+        robot, solver = _make_solver_with_workers(tmp_path, 0)
+        solver.set_certified_bend_accept_first(accept)
+        trace, results = _rollout(solver, _options(eik.TaskSolveMode.CERTIFIED_BEND), 300)
+        steps[accept] = sum(r.certified_bend_rollout_steps for r in results)
+        assert any(r.certified_bend_certificate_ok for r in results)
+        assert _tool_error(robot, trace[-1]) < 5e-3
+        assert min(_clearances(tmp_path, trace)) >= _MIN_DISTANCE - 1e-6
+    assert steps[True] <= steps[False]
