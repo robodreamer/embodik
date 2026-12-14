@@ -1022,7 +1022,8 @@ Per-task `TaskSolveMode` controls how strictly a frame task must be met each vel
 
 `PositionStepOptions.primary_allow_min_error_fallback = True` retries a stalled primary
 `SCALE` / `SCALE_ELASTIC` step once with **MIN_ERROR** while keeping collision and CoM active —
-see [Collision-Aware IK](examples/collision_aware_ik.md).
+see [Collision-Aware IK](examples/collision_aware_ik.md). The option applies to that call only;
+set `task.allow_min_error_fallback` to keep it on a task.
 
 When collision recovery requires positive separating velocities and a task
 needs tangent projection, the projection includes every active direction with

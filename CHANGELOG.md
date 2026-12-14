@@ -9,32 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Experimental `TaskSolveMode.CERTIFIED_BEND` for `solve_position_step()`. When a
-  frame task stalls, a sequential short-horizon rollout certifies a bounded
-  detour before it is committed. The detour is limited by per-task
-  `bend_epsilon`, `bend_duration`, `bend_total_budget` and `bend_horizon`, and
-  these fields are mirrored on `PositionStepOptions`. A runtime monitor aborts the
-  detour on any budget violation. Joint limits, collision and CoM constraints are
-  never relaxed, and zero budgets reduce exactly to `SCALE`. Diagnostics are
-  `PositionIKResult.certified_bend_*` and the solver accessors
-  `certified_bend_*()` / `reset_certified_bend()`. CPU only: `solve_velocity()`
-  and `solve_position()` treat the mode as `SCALE`, and the acceleration solver
-  rejects it. See `docs/certified_bend.md` and
-  `scripts/benchmark_certified_bend.py`.
-- `CERTIFIED_BEND` certificate rollouts can run on worker threads
-  (`set_certified_bend_workers`) and be committed asynchronously
-  (`configure_certified_bend`: `commit_delay_ticks`, `nonblocking_commit`,
-  `parallel`, `max_candidates`, `early_stop`, `rollout_dt_scale`,
-  `rollout_stall_recovery`), with `certified_bend_search_pending` and
-  `certified_bend_search_time_ms` diagnostics. Threaded results equal inline
-  results for a fixed commit tick. See `docs/certified_bend_known_issues.md`.
-- `CERTIFIED_BEND` fixes after independent review: a goal change or solver teardown no
-  longer waits for in-flight rollouts (cancel flag, no join on the control thread); a
-  committed bend never runs past the horizon it was certified for; per-call bend
-  options are restored after the call (a `CERTIFIED_BEND` call no longer leaves the task
-  bending for later `SCALE` calls); the bend budget is kept per task; async results are
-  discarded on joint-space drift; rollouts no longer perturb collision data of later
-  steps. `primary_allow_min_error_fallback` still persists on the task.
+- **Experimental, opt-in** `TaskSolveMode.CERTIFIED_BEND` for `solve_position_step()`.
+  `SCALE` remains the default and nothing enables the mode implicitly. When a frame
+  task stalls at an obstacle, short rollouts of the real solver certify a bounded
+  detour before it is committed; a runtime monitor aborts it on any budget violation.
+  The detour is limited by `bend_epsilon`, `bend_duration`, `bend_total_budget` and
+  `bend_horizon` (on tasks and mirrored on `PositionStepOptions`; budgets default to
+  0, which is exactly `SCALE`). Joint limits, collision and CoM constraints are never
+  relaxed. Diagnostics: `PositionIKResult.certified_bend_*` and the solver accessors
+  `certified_bend_*()` / `reset_certified_bend()`. Searches can run on worker solvers
+  and commit without blocking the control thread (`set_certified_bend_workers`,
+  `configure_certified_bend`). CPU only; `solve_velocity()` and `solve_position()`
+  treat the mode as `SCALE` and the acceleration solver rejects it. Known limits:
+  position only and one task bent per step (dual-arm stalls are not solved), bends
+  commit 0.3 s or more after the stall in the real-time configuration, and the
+  threaded commit tick is not bit-reproducible. See `docs/certified_bend.md` and
+  `docs/certified_bend_known_issues.md`.
+- C++ `KinematicsSolver::collision_distance_below(q, threshold)`: exact "any active pair
+  below threshold" test with broadphase culling; the post-step recovery check of
+  `solve_position_step` now uses it instead of a full distance scan.
+
+### Fixed
+
+- **Behaviour change for every `stall_recovery = True` caller** (with or without
+  `CERTIFIED_BEND`; `stall_recovery` defaults to `False`): `solve_position_step`
+  re-registered the stall handler's *current* collision margin as its nominal margin
+  on every call, so once the handler relaxed the margin the relaxation became
+  permanent and `stall_handler_is_relaxed()` read `False`. The handler now keeps the
+  configured nominal margin, restores toward it on healthy steps, and the flag is
+  accurate. Trajectories of callers that hit margin relaxation can change.
+- `PositionStepOptions.primary_allow_min_error_fallback` no longer sticks to the task:
+  it applies to one `solve_position_step` call and the task's own
+  `allow_min_error_fallback` is restored afterwards. Set the flag on the task to keep
+  it across calls.
 
 ## [0.24.0] - 2026-11-20
 
@@ -47,11 +54,6 @@ release.
 
 ### Compatibility
 
-- `CERTIFIED_BEND` detour steps (rollouts and the executed bend) are checked against the exact
-  collision margin and backtracked or held when a large step would undershoot the
-  first-order collision rows (observed 28.7 mm on a 30 mm margin on RB-Y1). Fixed the stall
-  handler re-registering its relaxed margin as the nominal margin on every
-  `solve_position_step` with `stall_recovery`, which kept `stall_handler_is_relaxed()` false.
 - Native C++ interfaces and public structure layouts have changed. Rebuild
   the core library, Python bindings, and native applications together against
   matching headers; do not mix binaries from earlier releases.

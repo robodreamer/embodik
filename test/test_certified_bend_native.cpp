@@ -219,6 +219,28 @@ TEST(CertifiedBendNative, PerCallBendOptionDoesNotStick) {
   EXPECT_FALSE(mixed.solver->certified_bend_enabled());
 }
 
+TEST(CertifiedBendNative, PerCallMinErrorFallbackOptionDoesNotStick) {
+  TempUrdf urdf;
+  auto stage = make_stage(urdf);
+  ASSERT_FALSE(stage.task->getAllowMinErrorFallback());
+  for (const auto mode : {TaskSolveMode::kScale, TaskSolveMode::kCertifiedBend}) {
+    auto o = options(mode);
+    o.primary_allow_min_error_fallback = true;
+    stage.solver->solve_position_step(start_q(), goal_pose(), "tool", o);
+    EXPECT_FALSE(stage.task->getAllowMinErrorFallback());
+    std::vector<TaskTarget> targets(1);
+    targets[0].task_name = "tool";
+    targets[0].target_pose = goal_pose();
+    stage.solver->solve_position_step(start_q(), targets, o);
+    EXPECT_FALSE(stage.task->getAllowMinErrorFallback());
+  }
+  // A flag set on the task itself is the task's own setting and is kept.
+  stage.task->setAllowMinErrorFallback(true);
+  stage.solver->solve_position_step(start_q(), goal_pose(), "tool",
+                                    options(TaskSolveMode::kScale));
+  EXPECT_TRUE(stage.task->getAllowMinErrorFallback());
+}
+
 TEST(CertifiedBendNative, GoalChangeWithPendingSearchNeverWaitsForRollouts) {
   TempUrdf urdf;
   auto stage = make_stage(urdf);

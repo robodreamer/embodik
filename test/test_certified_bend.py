@@ -651,3 +651,33 @@ def test_executed_bend_keeps_the_collision_margin(tmp_path):
     assert any(r.certified_bend_certificate_ok for r in results), "the bend never ran"
     lowest = min(_clearances(tmp_path, trace))
     assert lowest >= _MIN_DISTANCE - 2e-4
+
+
+@pytest.mark.parametrize("mode", [eik.TaskSolveMode.SCALE, eik.TaskSolveMode.CERTIFIED_BEND])
+def test_per_call_min_error_fallback_option_does_not_stick(tmp_path, mode):
+    """primary_allow_min_error_fallback applies to one call; the task's own flag is restored."""
+    _, solver, task = _make_solver(tmp_path)
+    assert task.allow_min_error_fallback is False
+    options = _options(mode)
+    options.primary_allow_min_error_fallback = True
+    solver.solve_position_step(_START_Q.copy(), _goal_pose(), "tool", options)
+    assert task.allow_min_error_fallback is False
+    solver.solve_position_step(
+        _START_Q.copy(), [eik.TaskTarget("tool", _goal_pose(), 10.0, 0.0)], options
+    )
+    assert task.allow_min_error_fallback is False
+    # A later call without the option behaves like plain SCALE from the same state.
+    _, reference, _ = _make_solver(tmp_path)
+    plain = _options(eik.TaskSolveMode.SCALE)
+    a = solver.solve_position_step(_START_Q.copy(), _goal_pose(), "tool", plain)
+    b = reference.solve_position_step(_START_Q.copy(), _goal_pose(), "tool", plain)
+    np.testing.assert_array_equal(a.q_solution, b.q_solution)
+
+
+def test_task_level_min_error_fallback_flag_is_kept(tmp_path):
+    _, solver, task = _make_solver(tmp_path)
+    task.allow_min_error_fallback = True
+    solver.solve_position_step(
+        _START_Q.copy(), _goal_pose(), "tool", _options(eik.TaskSolveMode.SCALE)
+    )
+    assert task.allow_min_error_fallback is True

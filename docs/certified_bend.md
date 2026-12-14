@@ -5,7 +5,7 @@
     `solve_position_step()` feature. Its API, defaults and heuristics may change.
     It is off by default (`primary_solve_mode` stays `SCALE`) and nothing enables it
     implicitly. The evidence is Franka shelf/wall corner scenes and one RB-Y1 whole-body
-    benchmark; see [Known issues](certified_bend_known_issues.md) before relying on it.
+    benchmark; see [Validation and limitations](certified_bend_known_issues.md) before relying on it.
 
 `SCALE` never lets the primary task's error grow, so a frame task can stall at a
 corner: under a shelf, behind a wall, or against any obstacle that the straight
@@ -34,11 +34,12 @@ Every velocity solve is exactly `SCALE`. The bend layer sits around
    integral, steps). A candidate is certified only if it ends in a strictly
    better band than the anchor.
 3. **Commit with hysteresis.** The best certified detour is committed only if it
-   beats the direct continuation. It is then executed for at most the number of
-   steps it was certified for (`certified_time`); after that, or once it is back
-   on the goal (error at or below the anchor), control returns to plain `SCALE`.
-   An uncertified tail is never executed. Otherwise it is held until it is aborted. After a search or an abort,
-   a 20-tick cooldown applies before the next search; it doubles after each search that certifies nothing (up to 16x).
+   beats the direct continuation. The bend then runs until the first of: the
+   number of steps it was certified for (`certified_time`), the error being back at
+   or below the anchor, or a monitor abort. Control then returns to plain `SCALE`;
+   an uncertified tail is never executed. After a search or an abort, a 20-tick
+   cooldown applies before the next search; it doubles after each search that
+   certifies nothing (up to 16x).
 4. **Runtime monitor.** Each executed bend step is checked against live budget
    values. If a step would exceed `bend_epsilon`, `bend_duration` or
    `bend_total_budget`, it is discarded and the tick is re-solved as plain
@@ -55,8 +56,9 @@ the budget is kept per task, so alternating the bent task of a multi-target call
 does not refill it.
 
 The options passed in `PositionStepOptions` are per call: after the call the task's
-own mode and budget are restored, so a `CERTIFIED_BEND` call followed by `SCALE`
-calls behaves as plain `SCALE`. Set `task.solve_mode` to keep the mode on the task.
+own mode, budget and `allow_min_error_fallback` flag are restored, so a
+`CERTIFIED_BEND` call followed by `SCALE` calls behaves as plain `SCALE`. Set
+`task.solve_mode` (and `task.allow_min_error_fallback`) to keep a setting on the task.
 
 ## Usage
 
@@ -72,6 +74,13 @@ result = solver.solve_position_step(q, target, "ee_task", options)
 result.certified_bend_active, result.certified_bend_delta
 ```
 
+The budget fields default to `0` (`bend_horizon` to `1.0`), and bending needs all
+four to be positive, so selecting the mode alone changes nothing. The values above
+are the ones the benchmarks use (tuned on Franka corner scenes); treat them as a
+starting point. Every detour step is checked against the exact collision margin
+and shortened or held if it would end inside it, because the solver's collision
+rows are first order and large bend steps could otherwise end about 1 mm inside.
+
 The budget can also be set per task (`task.solve_mode`, `task.bend_epsilon`,
 `task.bend_duration`, `task.bend_total_budget`, `task.bend_horizon`). As with
 `primary_solve_mode`, the option values are copied onto the active step target
@@ -86,8 +95,12 @@ task.
 | `certified_bend_aborted` / `certified_bend_abort_reason` | The monitor aborted the bend this step |
 | `certified_bend_candidates_evaluated` | Rollouts run this step |
 | `certified_bend_budget_used` | Regression integral consumed toward this goal (m·s) |
+| `certified_bend_selected_plan` | Index of the committed plan (`-1` if none) |
+| `certified_bend_rollout_steps` | Rollout steps run by the search this step |
+| `certified_bend_search_pending` | A threaded search is still running |
+| `certified_bend_search_time_ms` | Wall time of the finished search (ms) |
 
-Solver accessors mirror the elastic band: `certified_bend_enabled()`,
+Solver accessors: `certified_bend_enabled()`,
 `certified_bend_max_delta()`, `certified_bend_is_expanded()`,
 `certified_bend_budget_used()` and `reset_certified_bend()`.
 
@@ -108,27 +121,36 @@ solver.configure_certified_bend(
 )
 ```
 
+Each worker must be a separate `KinematicsSolver` built exactly like the main one
+(same robot model, task names, collision and limit configuration) and must not be
+used for anything else; every rollout starts from a copy of the main solver's
+position-step state at the stall tick. Without workers, rollouts run inline on the
+main solver, and a search tick can take seconds on a large robot.
+
 A goal change or solver destruction cancels pending rollouts with a flag; it does not
 wait for them. The commit tick then depends on wall-clock timing (not bit-reproducible),
 and a stale search (end-effector moved more than 5 mm or any joint drifted more than
 0.02 rad since launch) is discarded.
 
-Preset ("CB + MIN_ERROR fallback", not the library default):
+Preset "CB + MIN_ERROR fallback" (opt-in, not the library default):
 
 ```python
 options.primary_solve_mode = eik.TaskSolveMode.CERTIFIED_BEND
-options.primary_allow_min_error_fallback = True   # sticky on the task, see known issues
+options.primary_allow_min_error_fallback = True   # applies to this call only
 ```
 
-On the 124-scene Franka set it solved 121 against 115 for plain `CERTIFIED_BEND`; on
-the fresh frozen Franka set the two are tied (58/61 each, `SCALE` 43, `SCALE` + fallback 48);
-on RB-Y1 (10 s episodes, real-time config, 71 scenes not held out) it solved 44/71 against 31 for plain
-`CERTIFIED_BEND` and 34 for `SCALE` + fallback (repeat runs differ by about +-4 scenes). Treat it as a documented starting point for
-experiments.
+Success in the real-time configuration ([validation](certified_bend_known_issues.md#validation-summary)):
+
+| Benchmark | `SCALE` | `SCALE` + fallback | `CERTIFIED_BEND` | `CERTIFIED_BEND` + fallback |
+|---|---|---|---|---|
+| Franka, 61 fresh corner scenes | 43 | 48 | 58 | 58 |
+| RB-Y1 whole body, 71 scenes (not held out; +-4 run to run) | 20 | 34 | 31 | 44 |
+
+On Franka the fallback adds nothing; on RB-Y1 the bend helps only together with it.
 
 ## Limitations
 
-See [Known issues](certified_bend_known_issues.md) for status, evidence and next steps.
+See [Validation and limitations](certified_bend_known_issues.md) for the evidence and the full list.
 
 - Only `solve_position_step()` bends. `solve_velocity()` and `solve_position()`
   treat the mode as `SCALE`, and the acceleration solver rejects it.
@@ -139,22 +161,26 @@ See [Known issues](certified_bend_known_issues.md) for status, evidence and next
 - By default rollouts run sequentially, so a search tick costs up to
   `(1 + candidates) * bend_horizon / dt` position steps (seconds on RB-Y1). Use the
   real-time configuration above to remove the spike; with 7 worker threads, a 0.3 s
-  commit delay and non-blocking commit the Franka tick stayed near `SCALE` (known issues,
-  section 10). This is measured on an otherwise idle shared machine, not a hard
-  guarantee, and the RB-Y1 base step alone exceeds 10 ms at p99. Search results
+  commit delay and non-blocking commit the Franka tick stayed near `SCALE`
+  ([validation](certified_bend_known_issues.md#validation-summary)). This is measured
+  on a shared development machine, not a hard guarantee, and the RB-Y1 base step
+  alone exceeds 10 ms at p99. Search results
   arrive late (about 0.3 s plus search time), so bends commit later than in the
   synchronous mode.
-- Every detour step (in the rollouts and in the executed bend) is checked against the
-  exact collision margin and backtracked or held if it would end below it, because the
-  solver's collision rows are first-order and large bend steps can undershoot by about 1 mm.
-  The stall handler's margin relaxation (a separate, pre-existing feature) can still hold
-  the arm at 27 mm of a 30 mm margin.
 - Candidate detours are Cartesian waypoints with fixed heuristics: 1 mm / 20-tick
   stall test, 1 cm bands, 2 cm waypoint tolerance.
+- A goal change resets the bend and its budget, so the mode is inert under a
+  continuously streaming goal.
 
-`scripts/benchmark_certified_bend.py` compares the mode with `SCALE`,
-`SCALE_ELASTIC` and the MIN_ERROR fallback on Franka shelf and wall corner scenes.
+## Related change: `stall_recovery`
 
-The certificate can run on worker threads (`set_certified_bend_workers`) and be committed
-asynchronously (`configure_certified_bend`, `commit_delay_ticks`, `nonblocking_commit`);
-see the latency section of the known issues for what this does and does not achieve.
+Independently of this mode, `solve_position_step()` with
+`PositionStepOptions.stall_recovery = True` used to
+re-register the stall handler's current (possibly relaxed) collision margin as its
+nominal margin on every call, which made a relaxation permanent and kept
+`stall_handler_is_relaxed()` at `False`. The handler now keeps the configured
+nominal margin and restores toward it. This affects every caller that sets
+`stall_recovery = True` (the default is `False`).
+
+Benchmark scripts: `scripts/benchmark_certified_bend.py` (Franka corner scenes),
+`scripts/benchmark_certified_bend_rt.py` (real-time configuration, Franka and RB-Y1).

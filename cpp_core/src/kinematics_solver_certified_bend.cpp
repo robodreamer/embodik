@@ -21,6 +21,8 @@
 #include <exception>
 #include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 #include <limits>
 
 #include <pinocchio/algorithm/frames.hpp>
@@ -99,6 +101,32 @@ private:
     double epsilon, duration, total, horizon;
   };
   std::vector<Saved> saved_;
+};
+
+/// PositionStepOptions::primary_allow_min_error_fallback is a per-call option:
+/// solve_position_step() writes it onto the step's target task(s), so the
+/// task-level flag of every task is put back when the outermost call returns.
+/// A flag set on the task itself (Task::allow_min_error_fallback) is kept.
+class FallbackFlagRestore {
+public:
+  explicit FallbackFlagRestore(const std::vector<std::shared_ptr<Task>> &tasks) {
+    saved_.reserve(tasks.size());
+    for (const auto &task : tasks) {
+      if (task) {
+        saved_.emplace_back(task, task->getAllowMinErrorFallback());
+      }
+    }
+  }
+  FallbackFlagRestore(const FallbackFlagRestore &) = delete;
+  FallbackFlagRestore &operator=(const FallbackFlagRestore &) = delete;
+  ~FallbackFlagRestore() {
+    for (const auto &item : saved_) {
+      item.first->setAllowMinErrorFallback(item.second);
+    }
+  }
+
+private:
+  std::vector<std::pair<std::shared_ptr<Task>, bool>> saved_;
 };
 
 /// Mirror apply_position_step_primary_task_options() for CERTIFIED_BEND for the
@@ -265,6 +293,7 @@ PositionIKResult KinematicsSolver::solve_position_step(
     return solve_position_step_entry(current_q, target_pose, frame_task_name,
                                      options);
   }
+  const FallbackFlagRestore fallback_restore(tasks_);
   const auto task = get_task(frame_task_name);
   BendOptionRestore option_restore;
   const PositionStepOptions effective =
@@ -297,6 +326,7 @@ PositionIKResult KinematicsSolver::solve_position_step(
   if (position_step_call_depth_ > 0) {
     return solve_position_step_entry(current_q, targets, options);
   }
+  const FallbackFlagRestore fallback_restore(tasks_);
   PositionStepOptions effective = options;
   BendOptionRestore option_restore;
   for (const auto &target : targets) {
