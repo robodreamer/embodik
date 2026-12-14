@@ -26,6 +26,7 @@ Definition of done (default):
 - Relevant tests pass (`pixi run test` or targeted subset)
 - Build passes (`pixi run build`) for C++/bindings changes
 - Docs build passes (`pixi run docs-build`) if docs changed
+- Every local-only gate in the CI parity table has a result line in `Gates run`, and the table is current
 - Any new behavior is reflected in `docs/` and/or examples when user-facing
 
 ---
@@ -112,6 +113,7 @@ pixi run test
 pixi run lint
 pixi run format
 pixi run docs-build
+pixi run verify-agent   # path-aware local check of the changed files
 ```
 
 For releases: run tests and build first, bump with `pixi run version --bump <patch|minor|major>`,
@@ -119,10 +121,38 @@ sync `pixi.toml` with `pyproject.toml` if needed, update `CHANGELOG.md`, then ta
 
 ## Software Factory Gates
 
-- **Core pin:** `factory-core` commit `5cc9d99` (full SHA in `.github/workflows/`). Update the pin deliberately, in its own PR.
+- **Core pin:** `factory-core` v0.5.0 (synced from commit `85ab0ab`; full SHA in `.github/workflows/` and `85ab0ab53e69719cfff0734f1cb43318bbaac0a8`). Update the pin deliberately, in its own PR.
+- **Core location:** `robodreamer/factory-core` on GitHub, read through the pinned reusable workflows.
 - **Live PR gates:** `evidence-bundle` (six-section PR body), `shadow-review` (structured review comment with an approving verdict) and `commit-identity` (author and committer emails).
 - **`ALLOWED_COMMIT_EMAILS`:** repository variable listing the emails allowed as commit author and committer (comma separated, case-insensitive). Empty or unset fails the gate.
-- **Intake:** issues labeled `factory` use `.github/ISSUE_TEMPLATE/factory.yml`.
+- **Intake:** issues labeled `factory` use `.github/ISSUE_TEMPLATE/factory.yml`. PRs use `.github/pull_request_template.md` (copy of the core adapter template at v0.5.0).
+- **Inbound handoff:** a PR opened by another bot or agent enters at Station 3 through the "Inbound handoff" section of the core's `prompts/run-idea.md`: the receiving agent re-runs the gates (including the local-only gates in the CI parity table) instead of copying results, backfills a 6/6 Evidence Bundle and posts the shadow review before any merge.
+
+## CI Parity
+
+A green CI run proves only the gates that run in CI. Every gate this repository runs, in CI or not, is listed here.
+
+| Gate | Command | Runs locally | Runs in CI | Why local-only |
+| --- | --- | --- | --- | --- |
+| Build and install | `pixi run install` | yes | yes | n/a |
+| Python tests | `pixi run test` | yes | yes | n/a |
+| Lint (black, isort check) | `pixi run lint` | yes | yes | n/a |
+| Native solver tests | `pixi run test-native` | yes | yes | n/a (`native-ci.yml` runs it on PRs only when native paths change) |
+| Path-aware local check | `pixi run verify-agent` | yes | no | Convenience wrapper that picks lint, build, test and docs-build from the changed files; CI runs the full test and lint set on every PR instead |
+| Docs build | `pixi run docs-build` | yes | no | `ci.yml` ignores docs paths and `docs.yml` builds only after a push to main, so a docs break is not caught on the PR. A docs build step in the PR workflow would move it to CI |
+| GPU solver tests | `pixi run -e cuda test-gpu` | yes | no | Needs an NVIDIA GPU, which the hosted runners do not have |
+| Spot mjviser tests | `pixi run -e mjviser test-spot-locomanip` | yes | no | Optional environment (mjviser, MuJoCo, ONNX runtime) that CI does not install; a manual workflow could run it |
+| AI worker robustness harness | `pixi run verify-ai-worker` | yes | no | Scripted-trajectory metrics run, not part of the PR workflow; run it when changing the bimanual whole-body example or the solver paths it uses |
+
+- Manual or release-only workflows are not PR gates: `expensive-validation.yml` (Linux pip source install, optional macOS arm64 full tests), `wheels.yml` (wheel builds, manual or on `v*` tags), `release.yml` (tag and dispatch when `pyproject.toml` or `pixi.toml` change on main) and `docs.yml` (Pages deploy on push to main). This follows the cost policy below.
+- `ci.yml` ignores root-level markdown and `docs/**`, so a PR that changes only those paths does not start the required `linux-core` check.
+- Every PR reports a result line in `Gates run` for each local-only gate: the command and its result, or `not run` with the reason. A local-only gate without a result line is a gap that the shadow review flags.
+- Keep the table current in the same PR that adds, removes or moves a gate.
+
+## Merging and Risk
+
+- Delegated merge follows the core `AGENTS.md`: an agent merges only with the owner's explicit approval of that specific PR, recorded on the PR, with the same head, green CI, a 6/6 Evidence Bundle and an approving shadow review, and the merge must keep the allowlisted author and committer identity. Without that approval, the owner merges.
+- Always-human here, in addition to the core list (round the tier up when unsure): anything under `.github/`, the core pin, `ALLOWED_COMMIT_EMAILS` or branch protection and rulesets, release and publish tooling (`release.yml`, `wheels.yml`, `scripts/upload_*.sh`, `scripts/setup_pypirc.sh`, `scripts/version.py`, `scripts/validate_release_metadata.py`, version fields in `pyproject.toml` and `pixi.toml`), the GitHub Actions cost policy above, credentials, solver safety limits (joint, velocity and CoM-constraint handling) and any change that loosens a gate.
 
 ---
 

@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: robodreamer/factory-core
-          ref: 5cc9d99927a1a15b05d88104b599fdfb4f6403f7
+          ref: 85ab0ab53e69719cfff0734f1cb43318bbaac0a8
           path: factory-core
           persist-credentials: false
       - name: Check commit identity (author and committer)

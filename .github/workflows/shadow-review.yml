@@ -7,7 +7,7 @@ permissions:
   pull-requests: read
 jobs:
   shadow-review:
-    uses: robodreamer/factory-core/.github/workflows/shadow-review.yml@5cc9d99927a1a15b05d88104b599fdfb4f6403f7
+    uses: robodreamer/factory-core/.github/workflows/shadow-review.yml@85ab0ab53e69719cfff0734f1cb43318bbaac0a8
     with:
       core-repository: robodreamer/factory-core
-      core-ref: 5cc9d99927a1a15b05d88104b599fdfb4f6403f7
+      core-ref: 85ab0ab53e69719cfff0734f1cb43318bbaac0a8

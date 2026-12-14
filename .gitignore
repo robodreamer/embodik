@@ -96,6 +96,7 @@ site/
 !CONTRIBUTING.md
 !THIRD_PARTY_NOTICES.md
 !AGENTS.md
+!.github/pull_request_template.md
 !LICENSE
 
 # Robot models
