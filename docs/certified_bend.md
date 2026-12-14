@@ -81,15 +81,24 @@ Solver accessors mirror the elastic band: `certified_bend_enabled()`,
 
 ## Limitations
 
+See [Known issues](certified_bend_known_issues.md) for status, evidence and next steps.
+
+
 - Only `solve_position_step()` bends. `solve_velocity()` and `solve_position()`
   treat the mode as `SCALE`, and the acceleration solver rejects it.
 - Only one FrameTask target is bent per step: the first eligible target in a
   multi-target call.
-- Rollouts run sequentially, so a search tick costs up to
+- By default rollouts run sequentially, so a search tick costs up to
   `(1 + candidates) * bend_horizon / dt` position steps. Expect a latency spike
-  on the tick where a search runs.
+  on the tick where a search runs, unless worker threads and an async commit
+  delay are configured (measured: p99.9 about 9 ms with 7 threads and a 1 s delay;
+  not a hard guarantee).
 - Candidate detours are Cartesian waypoints with fixed heuristics: 1 mm / 20-tick
   stall test, 1 cm bands, 2 cm waypoint tolerance.
 
 `scripts/benchmark_certified_bend.py` compares the mode with `SCALE`,
 `SCALE_ELASTIC` and the MIN_ERROR fallback on Franka shelf and wall corner scenes.
+
+The certificate can run on worker threads (`set_certified_bend_workers`) and be committed
+asynchronously (`configure_certified_bend`, `commit_delay_ticks`, `nonblocking_commit`);
+see the latency section of the known issues for what this does and does not achieve.
