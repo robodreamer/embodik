@@ -1011,6 +1011,31 @@ public:
   /// @return true if any joint has nonzero expansion.
   bool elastic_band_is_expanded() const;
 
+  // ========== Certified Bend (EXPERIMENTAL) ==========
+  //
+  // TaskSolveMode::kCertifiedBend lets solve_position_step() temporarily
+  // regress one FrameTask's position error, within its per-task budget
+  // (bend_epsilon, bend_duration, bend_total_budget, bend_horizon), when the
+  // task has stalled and a short-horizon rollout of a candidate detour
+  // certifies that the detour pays back. See docs/certified_bend.md.
+
+  /// @return true if a registered task requests CERTIFIED_BEND with a
+  /// nonzero budget.
+  bool certified_bend_enabled() const;
+
+  /// @return current position-error regression above the bend anchor (m);
+  /// 0 when no bend is active.
+  double certified_bend_max_delta() const;
+
+  /// @return true while a committed bend is being executed.
+  bool certified_bend_is_expanded() const;
+
+  /// @return integral regression budget consumed toward the current goal (m*s).
+  double certified_bend_budget_used() const;
+
+  /// Clear bend state (active bend, stall history and consumed budget).
+  void reset_certified_bend();
+
   /**
    * @brief Configure a CoM support-polygon constraint (inequality).
    *
@@ -1514,6 +1539,93 @@ private:
   PositionIKResult solve_position_step_impl(
       const Eigen::VectorXd &current_q, const std::vector<TaskTarget> &targets,
       const PositionStepOptions &options);
+  /// Unchanged public solve_position_step() bodies, called by the
+  /// certified-bend layer (and by its candidate rollouts).
+  PositionIKResult solve_position_step_entry(
+      const Eigen::VectorXd &current_q, const Eigen::Matrix4d &target_pose,
+      const std::string &frame_task_name, const PositionStepOptions &options);
+  PositionIKResult solve_position_step_entry(
+      const Eigen::VectorXd &current_q, const std::vector<TaskTarget> &targets,
+      const PositionStepOptions &options);
+
+  // ---- Certified bend (EXPERIMENTAL) ----
+  /// Maps CERTIFIED_BEND tasks to SCALE for the lifetime of the scope so the
+  /// velocity and position-step internals only ever see existing modes.
+  class CertifiedBendModeScope {
+  public:
+    explicit CertifiedBendModeScope(
+        const std::vector<std::shared_ptr<Task>> &tasks);
+    ~CertifiedBendModeScope();
+    CertifiedBendModeScope(const CertifiedBendModeScope &) = delete;
+    CertifiedBendModeScope &operator=(const CertifiedBendModeScope &) = delete;
+    /// True when the task requested CERTIFIED_BEND on scope entry.
+    bool contains(const Task *task) const;
+
+  private:
+    std::vector<Task *> flipped_;
+  };
+
+  /// Committed or candidate detour: position waypoints visited in order,
+  /// ending at the goal.
+  struct CertifiedBendPlan {
+    std::vector<Eigen::Vector3d> waypoints;
+  };
+
+  struct CertifiedBendState {
+    std::string task_name;
+    Eigen::Vector3d goal_position = Eigen::Vector3d::Zero();
+    bool has_goal = false;
+    std::vector<double> recent_errors;
+    int search_cooldown = 0;
+    int failed_searches = 0;
+    double budget_used = 0.0;
+    bool active = false;
+    double anchor = 0.0;
+    double elapsed = 0.0;
+    double integral = 0.0;
+    double last_delta = 0.0;
+    CertifiedBendPlan plan;
+    std::size_t phase = 0;
+    int phase_steps = 0;
+  };
+
+  /// Execution/rollout cursor over a plan (shared so rollouts and execution
+  /// advance waypoints by the same rule).
+  struct CertifiedBendCursor {
+    std::size_t phase = 0;
+    int phase_steps = 0;
+  };
+
+  /// Position-step state plus the command-motion tracking that candidate
+  /// rollouts disturb by retargeting the task.
+  struct CertifiedBendSnapshot;
+  std::shared_ptr<CertifiedBendSnapshot> capture_certified_bend_snapshot() const;
+  void restore_certified_bend_snapshot(const CertifiedBendSnapshot &snapshot);
+
+  struct CertifiedBendBudget {
+    double epsilon = 0.0;
+    double duration = 0.0;
+    double total_budget = 0.0;
+    double horizon = 0.0;
+  };
+
+  template <typename StepFn>
+  PositionIKResult solve_position_step_certified_bend(
+      const Eigen::VectorXd &current_q, const std::string &task_name,
+      const Eigen::Matrix4d &goal_pose, const PositionStepOptions &options,
+      StepFn &&step);
+  Eigen::Vector3d certified_bend_frame_position(const std::string &frame_name,
+                                                const Eigen::VectorXd &q);
+  Eigen::Vector3d certified_bend_waypoint(const CertifiedBendPlan &plan,
+                                          CertifiedBendCursor &cursor,
+                                          const Eigen::Vector3d &position,
+                                          int max_phase_steps) const;
+  std::vector<CertifiedBendPlan> certified_bend_candidates(
+      const Eigen::Vector3d &position, const Eigen::Vector3d &goal,
+      double anchor, double epsilon) const;
+
+  std::optional<CertifiedBendState> certified_bend_state_;
+  std::unique_ptr<pinocchio::Data> certified_bend_fk_data_;
   /// Immutable outer-command corridor, independent of movable diagnostic captures.
   /// Scalar configuration coordinates use the existing nv-to-nq mapping.
   struct PositionStepSeedCorridor {

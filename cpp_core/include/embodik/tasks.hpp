@@ -15,6 +15,7 @@
 #include <pinocchio/spatial/se3.hpp>
 #include <cstdint>
 #include <memory>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -181,6 +182,23 @@ public:
     void setLastEffectiveMode(TaskSolveMode mode) { last_effective_mode_ = mode; }
     bool getUsedMinErrorFallback() const { return used_min_error_fallback_; }
     void setUsedMinErrorFallback(bool used) { used_min_error_fallback_ = used; }
+    // EXPERIMENTAL certified-bend budget (used by TaskSolveMode::kCertifiedBend).
+    // Negative or non-finite values are stored as 0 (no bending).
+    double getBendEpsilon() const { return bend_epsilon_; }
+    void setBendEpsilon(double value) { bend_epsilon_ = sanitize_bend_value(value); }
+    double getBendDuration() const { return bend_duration_; }
+    void setBendDuration(double value) { bend_duration_ = sanitize_bend_value(value); }
+    double getBendTotalBudget() const { return bend_total_budget_; }
+    void setBendTotalBudget(double value) {
+        bend_total_budget_ = sanitize_bend_value(value);
+    }
+    double getBendHorizon() const { return bend_horizon_; }
+    void setBendHorizon(double value) { bend_horizon_ = sanitize_bend_value(value); }
+    /// True when every bend budget is positive, so bending can ever engage.
+    bool hasBendBudget() const {
+        return bend_epsilon_ > 0.0 && bend_duration_ > 0.0 &&
+               bend_total_budget_ > 0.0 && bend_horizon_ > 0.0;
+    }
     std::uint64_t getContinuityRevision() const { return continuity_revision_; }
     std::uint64_t getContinuityTargetRevision() const {
         return continuity_target_revision_;
@@ -209,6 +227,15 @@ protected:
     bool allow_min_error_fallback_ = false;
     TaskSolveMode last_effective_mode_ = TaskSolveMode::kScale;
     bool used_min_error_fallback_ = false;
+    double bend_epsilon_ = 0.0;
+    double bend_duration_ = 0.0;
+    double bend_total_budget_ = 0.0;
+    double bend_horizon_ = 1.0;
+    static double sanitize_bend_value(double value) {
+        return (value > 0.0 && value < std::numeric_limits<double>::infinity())
+                   ? value
+                   : 0.0;
+    }
     mutable std::optional<Eigen::VectorXd> target_velocity_;  // Direct velocity specification
     std::vector<int> excluded_joint_indices_;  // Velocity space indices to exclude from Jacobian
     std::uint64_t continuity_revision_ = 0;

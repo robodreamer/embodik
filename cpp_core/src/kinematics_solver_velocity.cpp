@@ -256,6 +256,7 @@ VelocitySolverResult
 KinematicsSolver::solve_velocity(const Eigen::VectorXd &current_q,
                                  bool apply_limits,
                                  bool stall_recovery) {
+  const CertifiedBendModeScope certified_bend_scope(tasks_);
   if (stall_recovery && !stall_config_.enabled) {
     const double nominal =
         get_collision_min_distance() > 0.0 ? get_collision_min_distance() : 0.0;
