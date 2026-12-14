@@ -371,6 +371,10 @@ def run_episode(args):
         t0 = time.perf_counter()
         r = solver.solve_position_step(q, tg, o)
         ms.append(1e3 * (time.perf_counter() - t0))
+        if (
+            method == "CB_rt"
+        ):  # pace at the control rate so background rollouts progress in wall time
+            time.sleep(max(0.0, DT - (time.perf_counter() - t0)))
         q = np.asarray(r.q_solution, float)
         if np.any(q < lo - 1e-6) or np.any(q > hi + 1e-6):
             viol_joint += 1

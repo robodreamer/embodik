@@ -161,6 +161,9 @@ def summarize(rows, methods):
 
 def cmd_run(a):
     scenes = json.loads(Path(a.scenes).read_text())
+    if a.idx:
+        keep = {int(x) for x in a.idx.split(",")}
+        scenes = [sc for sc in scenes if sc["idx"] in keep]
     if a.limit:
         scenes = scenes[: a.limit]
     methods = a.methods.split(",") if a.methods else (M.STRESS_METHODS if a.stress else M.METHODS)
@@ -209,6 +212,7 @@ def main():
         "--stress-mag", type=float, default=1.0, help="goal drift multiplier (1 = 8 cm / 2 s)"
     )
     r.add_argument("--limit", type=int, default=0)
+    r.add_argument("--idx", default="", help="comma-separated scene idx filter")
     r.add_argument("--procs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     p = sub.add_parser("report")
     p.add_argument("--results", required=True)
