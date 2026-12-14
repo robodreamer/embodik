@@ -210,14 +210,38 @@ PositionIKResult KinematicsSolver::solve_position_step(
     effective.primary_solve_mode = TaskSolveMode::kScale;
   }
   const CertifiedBendModeScope scope(tasks_);
-  // v1 bends the first eligible FrameTask target; others are plain SCALE.
+  // One FrameTask target is bent per step; the others run plain SCALE. Keep
+  // the current bend task while it is off its goal (so its stall window is
+  // not reset), otherwise bend the eligible target that is farthest from its goal (the
+  // stalled task of a bimanual or whole-body command is the one with the
+  // remaining error, not necessarily the first one listed).
   std::size_t bend_index = targets.size();
+  double bend_error = -1.0;
+  bool keep_current = false;
   for (std::size_t i = 0; i < targets.size(); ++i) {
     const auto task = get_task(targets[i].task_name);
-    if (task && scope.contains(task.get()) && task->hasBendBudget() &&
-        std::dynamic_pointer_cast<FrameTask>(task) != nullptr) {
+    if (!(task && scope.contains(task.get()) && task->hasBendBudget())) {
+      continue;
+    }
+    const auto frame_task = std::dynamic_pointer_cast<FrameTask>(task);
+    if (frame_task == nullptr) {
+      continue;
+    }
+    const double error =
+        (certified_bend_frame_position(frame_task->getFrameName(), current_q) -
+         Eigen::Vector3d(targets[i].target_pose.block<3, 1>(0, 3)))
+            .norm();
+    const bool is_current = certified_bend_state_ &&
+                            certified_bend_state_->task_name ==
+                                targets[i].task_name;
+    if (is_current && error > kGoalTolerance) {
       bend_index = i;
+      keep_current = true;
       break;
+    }
+    if (!keep_current && error > bend_error) {
+      bend_error = error;
+      bend_index = i;
     }
   }
   if (bend_index == targets.size()) {
