@@ -18,7 +18,9 @@
 #include <embodik/robot_model.hpp>
 #include <embodik/sphere_broadphase.hpp>
 #include <atomic>
+#include <condition_variable>
 #include <embodik/tasks.hpp>
+#include <mutex>
 #include <embodik/types.hpp>
 #include <limits>
 #include <memory>
@@ -1637,6 +1639,7 @@ private:
   };
 
   struct CertifiedBendPending;
+  struct CertifiedBendSearch;
   struct CertifiedBendState {
     std::string task_name;
     Eigen::Vector3d goal_position = Eigen::Vector3d::Zero();
@@ -1651,6 +1654,9 @@ private:
     double elapsed = 0.0;
     double integral = 0.0;
     double last_delta = 0.0;
+    // Seconds of the committed plan that were rolled out; execution hands back
+    // to SCALE once it has run this long (it never runs past what was certified).
+    double certified_time = 0.0;
     CertifiedBendPlan plan;
     std::size_t phase = 0;
     int phase_steps = 0;
@@ -1701,6 +1707,9 @@ private:
     std::shared_ptr<std::atomic<double>> prune_bound;
     // Set by the first certified rollout when accept_first is on.
     std::shared_ptr<std::atomic<bool>> stop_flag;
+    // Set when the owning search is abandoned (goal change, reset): rollouts
+    // stop at their next step and the control thread never waits for them.
+    std::shared_ptr<std::atomic<bool>> cancel;
   };
   struct CertifiedBendRolloutOutcome {
     bool feasible = false;
@@ -1736,7 +1745,8 @@ private:
   void finish_certified_bend_search(CertifiedBendPending &pending);
   static void run_certified_bend_worker_share(
       const std::shared_ptr<KinematicsSolver> &worker,
-      CertifiedBendPending *pending, std::size_t index, std::size_t stride);
+      const std::shared_ptr<CertifiedBendSearch> &search, std::size_t index,
+      std::size_t stride);
   Eigen::Vector3d certified_bend_frame_position(const std::string &frame_name,
                                                 const Eigen::VectorXd &q);
   Eigen::Vector3d certified_bend_waypoint(const CertifiedBendPlan &plan,
@@ -1747,6 +1757,57 @@ private:
       const Eigen::Vector3d &position, const Eigen::Vector3d &goal,
       double anchor, double epsilon) const;
 
+  /// Counts detached rollout threads of this solver. Abandoned searches are
+  /// cancelled, never joined on the control thread; only the destructor waits
+  /// (declared first so it is destroyed last, after the state cancelled them).
+  struct CertifiedBendThreadGuard {
+    struct Counter {
+      std::atomic<int> live{0};
+      std::mutex mutex;
+      std::condition_variable cv;
+    };
+    std::shared_ptr<Counter> counter = std::make_shared<Counter>();
+    CertifiedBendThreadGuard() = default;
+    CertifiedBendThreadGuard(const CertifiedBendThreadGuard &) = delete;
+    CertifiedBendThreadGuard &operator=(const CertifiedBendThreadGuard &) = delete;
+    // Moving the solver hands its live-thread counter to the new owner.
+    CertifiedBendThreadGuard(CertifiedBendThreadGuard &&other) noexcept
+        : counter(std::move(other.counter)) {
+      other.counter = std::make_shared<Counter>();
+    }
+    CertifiedBendThreadGuard &operator=(CertifiedBendThreadGuard &&other) noexcept {
+      if (this != &other) {
+        {
+          std::unique_lock<std::mutex> lock(counter->mutex);
+          counter->cv.wait(lock, [this] { return counter->live.load() == 0; });
+        }
+        counter = std::move(other.counter);
+        other.counter = std::make_shared<Counter>();
+      }
+      return *this;
+    }
+    ~CertifiedBendThreadGuard() {
+      std::unique_lock<std::mutex> lock(counter->mutex);
+      counter->cv.wait(lock, [this] { return counter->live.load() == 0; });
+    }
+  };
+  /// Per-task bend budget for the current goal, so alternating the bent task
+  /// of a multi-target call does not refill it.
+  struct CertifiedBendTaskBudget {
+    Eigen::Vector3d goal = Eigen::Vector3d::Zero();
+    double used = 0.0;
+  };
+  CertifiedBendThreadGuard certified_bend_thread_guard_;
+  /// Serialises rollout shares that run on this solver as a worker.
+  struct CertifiedBendRunMutex {
+    std::mutex mutex;
+    CertifiedBendRunMutex() = default;
+    CertifiedBendRunMutex(CertifiedBendRunMutex &&) noexcept {}
+    CertifiedBendRunMutex &operator=(CertifiedBendRunMutex &&) noexcept { return *this; }
+  };
+  CertifiedBendRunMutex certified_bend_run_mutex_;
+  std::unordered_map<std::string, CertifiedBendTaskBudget>
+      certified_bend_task_budgets_;
   CertifiedBendConfig certified_bend_config_;
   std::vector<std::shared_ptr<KinematicsSolver>> certified_bend_workers_;
   std::optional<CertifiedBendState> certified_bend_state_;

@@ -158,7 +158,7 @@ def test_zero_budget_is_bit_identical_to_scale(tmp_path):
     )
     assert np.array_equal(scale_q, bend_q)
     assert not any(r.certified_bend_enabled for r in bend_results)
-    assert bend_task.solve_mode == eik.TaskSolveMode.CERTIFIED_BEND
+    assert bend_task.solve_mode == eik.TaskSolveMode.SCALE  # the per-call option does not stick
 
 
 def test_uncertified_budget_is_bit_identical_to_scale(tmp_path):
@@ -268,7 +268,7 @@ def test_composes_with_elastic_band(tmp_path):
     assert all(r.certified_bend_delta <= options.bend_epsilon + 1e-12 for r in results)
     clearances = [solver.evaluate_min_collision_distance(q) for q in trace]
     assert min(clearances) >= _MIN_DISTANCE - 1e-6
-    assert task.solve_mode == eik.TaskSolveMode.CERTIFIED_BEND
+    assert task.solve_mode == eik.TaskSolveMode.SCALE  # the per-call option does not stick
     assert _tool_error(robot, trace[-1]) < 5e-3
 
 
@@ -492,3 +492,153 @@ def test_multi_target_bends_the_stalled_task_even_when_it_is_not_first(tmp_path)
     assert committed
     robot.update_configuration(q)
     assert np.linalg.norm(robot.get_frame_pose("tool").translation - _GOAL) < 1e-2
+
+
+def test_per_call_bend_option_does_not_stick_to_later_scale_calls(tmp_path):
+    robot, scale_solver, _ = _make_solver(tmp_path)
+    scale_q, _ = _rollout(scale_solver, _options(eik.TaskSolveMode.SCALE), 120)
+
+    _, solver, task = _make_solver(tmp_path)
+    q = _START_Q.copy()
+    first = solver.solve_position_step(
+        q, _goal_pose(), "tool", _options(eik.TaskSolveMode.CERTIFIED_BEND)
+    )
+    assert first.certified_bend_enabled
+    assert task.solve_mode == eik.TaskSolveMode.SCALE  # restored after the call
+    q = np.asarray(first.q_solution, dtype=float).copy()
+    trace, results = [], []
+    for _ in range(119):
+        result = solver.solve_position_step(
+            q, _goal_pose(), "tool", _options(eik.TaskSolveMode.SCALE)
+        )
+        q = np.asarray(result.q_solution, dtype=float).copy()
+        trace.append(q)
+        results.append(result)
+    assert not any(r.certified_bend_enabled or r.certified_bend_active for r in results)
+    assert not any(r.certified_bend_certificate_ok for r in results)
+    assert not solver.certified_bend_enabled()
+    assert np.array_equal(np.asarray(trace), scale_q[1:])
+
+
+def test_switching_to_scale_mid_bend_stops_bending(tmp_path):
+    _, solver, _ = _make_solver(tmp_path)
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND)
+    q = _START_Q.copy()
+    active = False
+    for _ in range(200):
+        result = solver.solve_position_step(q, _goal_pose(), "tool", options)
+        q = np.asarray(result.q_solution, dtype=float).copy()
+        if result.certified_bend_active:
+            active = True
+            break
+    assert active
+    plain = _options(eik.TaskSolveMode.SCALE)
+    for _ in range(30):
+        result = solver.solve_position_step(q, _goal_pose(), "tool", plain)
+        q = np.asarray(result.q_solution, dtype=float).copy()
+        assert not result.certified_bend_active
+        assert not result.certified_bend_enabled
+
+
+def test_executed_bend_never_outlasts_the_certified_horizon(tmp_path):
+    """Execution hands back to SCALE when the rolled-out horizon ends (no duration abort)."""
+    horizon, dt = 0.8, 0.02
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND, duration=3.0, horizon=horizon)
+    _, solver, _ = _make_solver(tmp_path)
+    _, results = _rollout(solver, options, 300)
+    run, longest = 0, 0
+    for r in results:
+        run = run + 1 if r.certified_bend_active else 0
+        longest = max(longest, run)
+    assert any(r.certified_bend_certificate_ok for r in results)
+    assert longest <= int(round(horizon / dt)) + 1, longest
+    assert not any(r.certified_bend_aborted for r in results)
+
+
+def test_budget_is_kept_when_the_bent_task_changes(tmp_path):
+    """A task's spent budget survives leaving and re-entering the bend slot."""
+    text = _write_board_stage_urdf(tmp_path).read_text()
+    free = """
+          <link name="free_tool"/>
+          <joint name="slide_y" type="prismatic">
+            <parent link="base"/><child link="free_tool"/><axis xyz="0 1 0"/>
+            <limit lower="-1" upper="1" effort="10" velocity="2"/>
+          </joint>
+        </robot>"""
+    path = tmp_path / "two_tasks_budget.urdf"
+    path.write_text(text.replace("</robot>", free))
+    robot = eik.RobotModel(str(path), floating_base=False)
+    solver = eik.KinematicsSolver(robot)
+    solver.dt = 0.02
+    solver.enable_position_limits(True)
+    solver.enable_velocity_limits(True)
+    solver.add_frame_task("tool", "tool", eik.TaskType.FRAME_POSITION)
+    solver.add_frame_task("free", "free_tool", eik.TaskType.FRAME_POSITION)
+    solver.configure_collision_constraint(
+        min_distance=_MIN_DISTANCE, include_pairs=list(robot.get_collision_pair_names())
+    )
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND)
+    free_goal = np.eye(4)
+    free_goal[:3, 3] = [0.0, 0.1, 0.0]
+    both = [
+        eik.TaskTarget("tool", _goal_pose(), 10.0, 0.0),
+        eik.TaskTarget("free", free_goal, 10.0, 0.0),
+    ]
+    only_free = [eik.TaskTarget("free", free_goal, 10.0, 0.0)]
+    q = np.array([_START_Q[0], _START_Q[1], 0.0])
+    used = 0.0
+    for _ in range(250):
+        result = solver.solve_position_step(q, both, options)
+        q = np.asarray(result.q_solution, dtype=float).copy()
+        used = max(used, solver.certified_bend_budget_used())
+    assert used > 0.0
+    # The free task takes the slot for a few ticks, then the stage task returns.
+    for _ in range(3):
+        result = solver.solve_position_step(q, only_free, options)
+        q = np.asarray(result.q_solution, dtype=float).copy()
+    result = solver.solve_position_step(q, both, options)
+    assert solver.certified_bend_budget_used() >= used - 1e-12
+
+
+def test_goal_change_with_pending_search_does_not_block_the_control_thread(tmp_path):
+    """Dropping a pending search (goal change) cancels it; it never waits for the rollouts."""
+    import time
+
+    dt = 0.005  # fine steps and a long horizon: a search takes ~150 ms of rollouts
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND, horizon=2.0, duration=3.0)
+    options.dt = dt
+
+    _, seq = _make_solver_with_workers(tmp_path, 0)
+    seq.dt = dt
+    q = _START_Q.copy()
+    search_ms = 0.0
+    for _ in range(500):
+        result = seq.solve_position_step(q, _goal_pose(), "tool", options)
+        q = np.asarray(result.q_solution, dtype=float).copy()
+        search_ms = max(search_ms, result.certified_bend_search_time_ms)
+    if search_ms < 60.0:
+        pytest.skip("search too fast on this machine to separate from step cost")
+
+    _, solver = _make_solver_with_workers(
+        tmp_path, 2, commit_delay_ticks=60, parallel=True, nonblocking_commit=True
+    )
+    solver.dt = dt
+    q = _START_Q.copy()
+    goal = _goal_pose()
+    launched, worst, changed = None, 0.0, False
+    for k in range(500):
+        if launched is not None and k == launched + 3:
+            goal = goal.copy()
+            goal[2, 3] += 1e-3  # 1 mm goal change while the rollouts run
+            changed = True
+        t0 = time.perf_counter()
+        result = solver.solve_position_step(q, goal, "tool", options)
+        ms = (time.perf_counter() - t0) * 1e3
+        if changed:
+            worst = max(worst, ms)
+            changed = False
+        q = np.asarray(result.q_solution, dtype=float).copy()
+        if launched is None and result.certified_bend_search_pending:
+            launched = k
+    assert launched is not None
+    assert worst < 0.5 * search_ms, (worst, search_ms)
