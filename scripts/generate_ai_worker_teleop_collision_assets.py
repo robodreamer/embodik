@@ -42,9 +42,7 @@ def _load_mesh(path: Path) -> trimesh.Trimesh:
     return mesh
 
 
-def _reduce_mesh(
-    mesh: trimesh.Trimesh, max_faces: int, min_face_reduction_ratio: float
-) -> tuple[trimesh.Trimesh, str]:
+def _reduce_mesh(mesh: trimesh.Trimesh, max_faces: int, min_face_reduction_ratio: float) -> tuple[trimesh.Trimesh, str]:
     original_faces = int(len(mesh.faces))
     if original_faces <= max_faces:
         return mesh.copy(), "original"

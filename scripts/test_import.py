@@ -9,7 +9,6 @@ print("=" * 60)
 
 try:
     import embodik
-
     print(f"✓ Package imported successfully")
     print(f"  Version: {embodik.__version__}")
 except ImportError as e:
