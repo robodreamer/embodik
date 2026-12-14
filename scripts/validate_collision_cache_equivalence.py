@@ -107,7 +107,9 @@ def run_trace(enable_cache: bool, refresh_interval: int, steps: int) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Validate collision cache against full scan baseline.")
+    parser = argparse.ArgumentParser(
+        description="Validate collision cache against full scan baseline."
+    )
     parser.add_argument("--steps", type=int, default=300)
     parser.add_argument("--refresh-interval", type=int, default=20)
     parser.add_argument(
@@ -136,23 +138,53 @@ def main() -> None:
         "max_abs_min_distance_delta_m": float(max_dist_delta),
         "median_collision_time_ms_baseline": median_baseline_coll,
         "median_collision_time_ms_cached": median_cached_coll,
-        "collision_time_speedup_x": (median_baseline_coll / median_cached_coll)
-        if median_cached_coll > 1e-9
-        else float("inf"),
-        "total_pairs_considered_baseline": float(np.sum(np.array(baseline["collision_pairs_considered"], dtype=float))),
-        "total_pairs_considered_cached": float(np.sum(np.array(cached["collision_pairs_considered"], dtype=float))),
-        "total_exact_distance_queries_baseline": float(np.sum(np.array(baseline["collision_exact_distance_queries"], dtype=float))),
-        "total_exact_distance_queries_cached": float(np.sum(np.array(cached["collision_exact_distance_queries"], dtype=float))),
-        "total_bound_culled_pairs_baseline": float(np.sum(np.array(baseline["collision_bound_culled_pairs"], dtype=float))),
-        "total_bound_culled_pairs_cached": float(np.sum(np.array(cached["collision_bound_culled_pairs"], dtype=float))),
-        "median_sphere_culled_pairs_baseline": float(np.median(np.array(baseline["collision_sphere_culled_pairs"], dtype=float))),
-        "median_sphere_culled_pairs_cached": float(np.median(np.array(cached["collision_sphere_culled_pairs"], dtype=float))),
-        "mean_sphere_culled_pairs_baseline": float(np.mean(np.array(baseline["collision_sphere_culled_pairs"], dtype=float))),
-        "mean_sphere_culled_pairs_cached": float(np.mean(np.array(cached["collision_sphere_culled_pairs"], dtype=float))),
-        "total_sphere_culled_pairs_baseline": float(np.sum(np.array(baseline["collision_sphere_culled_pairs"], dtype=float))),
-        "total_sphere_culled_pairs_cached": float(np.sum(np.array(cached["collision_sphere_culled_pairs"], dtype=float))),
-        "budget_exhausted_steps_baseline": float(np.sum(np.array(baseline["collision_budget_exhausted"], dtype=float))),
-        "budget_exhausted_steps_cached": float(np.sum(np.array(cached["collision_budget_exhausted"], dtype=float))),
+        "collision_time_speedup_x": (
+            (median_baseline_coll / median_cached_coll)
+            if median_cached_coll > 1e-9
+            else float("inf")
+        ),
+        "total_pairs_considered_baseline": float(
+            np.sum(np.array(baseline["collision_pairs_considered"], dtype=float))
+        ),
+        "total_pairs_considered_cached": float(
+            np.sum(np.array(cached["collision_pairs_considered"], dtype=float))
+        ),
+        "total_exact_distance_queries_baseline": float(
+            np.sum(np.array(baseline["collision_exact_distance_queries"], dtype=float))
+        ),
+        "total_exact_distance_queries_cached": float(
+            np.sum(np.array(cached["collision_exact_distance_queries"], dtype=float))
+        ),
+        "total_bound_culled_pairs_baseline": float(
+            np.sum(np.array(baseline["collision_bound_culled_pairs"], dtype=float))
+        ),
+        "total_bound_culled_pairs_cached": float(
+            np.sum(np.array(cached["collision_bound_culled_pairs"], dtype=float))
+        ),
+        "median_sphere_culled_pairs_baseline": float(
+            np.median(np.array(baseline["collision_sphere_culled_pairs"], dtype=float))
+        ),
+        "median_sphere_culled_pairs_cached": float(
+            np.median(np.array(cached["collision_sphere_culled_pairs"], dtype=float))
+        ),
+        "mean_sphere_culled_pairs_baseline": float(
+            np.mean(np.array(baseline["collision_sphere_culled_pairs"], dtype=float))
+        ),
+        "mean_sphere_culled_pairs_cached": float(
+            np.mean(np.array(cached["collision_sphere_culled_pairs"], dtype=float))
+        ),
+        "total_sphere_culled_pairs_baseline": float(
+            np.sum(np.array(baseline["collision_sphere_culled_pairs"], dtype=float))
+        ),
+        "total_sphere_culled_pairs_cached": float(
+            np.sum(np.array(cached["collision_sphere_culled_pairs"], dtype=float))
+        ),
+        "budget_exhausted_steps_baseline": float(
+            np.sum(np.array(baseline["collision_budget_exhausted"], dtype=float))
+        ),
+        "budget_exhausted_steps_cached": float(
+            np.sum(np.array(cached["collision_budget_exhausted"], dtype=float))
+        ),
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2))

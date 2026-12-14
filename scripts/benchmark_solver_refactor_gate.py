@@ -22,7 +22,11 @@ def _percentiles(values: list[float]) -> dict[str, float]:
     sorted_vals = sorted(values)
     p50 = sorted_vals[len(sorted_vals) // 2]
     p95_idx = max(0, min(len(sorted_vals) - 1, int((0.95 * len(sorted_vals)) - 1)))
-    return {"p50": float(p50), "p95": float(sorted_vals[p95_idx]), "mean": float(statistics.fmean(values))}
+    return {
+        "p50": float(p50),
+        "p95": float(sorted_vals[p95_idx]),
+        "mean": float(statistics.fmean(values)),
+    }
 
 
 def main() -> None:
@@ -44,11 +48,15 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    requested = set(args.workloads) if args.workloads else {
-        "panda_collision",
-        "dual_arm_collision_simplified",
-        "dual_arm_collision_simplified_masked",
-    }
+    requested = (
+        set(args.workloads)
+        if args.workloads
+        else {
+            "panda_collision",
+            "dual_arm_collision_simplified",
+            "dual_arm_collision_simplified_masked",
+        }
+    )
     selected = [w for w in WORKLOADS if w.name in requested]
     if not selected:
         raise SystemExit(f"No matching workloads found for: {sorted(requested)}")
@@ -100,4 +108,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

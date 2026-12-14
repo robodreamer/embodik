@@ -19,6 +19,7 @@ try:
     import casadi as ca
     from embodik.gpu.casadi_fi_pesns import build_fi_pesns_single_task
     from embodik.gpu.casadi_pph_sns import build_pph_sns_single_task
+
     HAS_CASADI = True
 except ImportError:
     HAS_CASADI = False
@@ -38,7 +39,9 @@ if not HAS_CUSADI:
 import torch
 
 
-def benchmark_batched_solver(solver_name: str, casadi_fn: ca.Function, batch_size: int, n_runs: int = 20):
+def benchmark_batched_solver(
+    solver_name: str, casadi_fn: ca.Function, batch_size: int, n_runs: int = 20
+):
     """Benchmark a solver with batched inputs."""
     # Build CusADi function for batch size
     try:
@@ -85,10 +88,10 @@ def benchmark_batched_solver(solver_name: str, casadi_fn: ca.Function, batch_siz
     throughput = batch_size / (avg_time / 1000)  # solves/sec
 
     return {
-        'batch_size': batch_size,
-        'time_avg': avg_time,
-        'time_std': std_time,
-        'throughput': throughput,
+        "batch_size": batch_size,
+        "time_avg": avg_time,
+        "time_std": std_time,
+        "throughput": throughput,
     }
 
 
@@ -112,7 +115,9 @@ def run_batched_benchmark():
     batch_sizes = [1, 10, 100, 1000, 5000, 10000]
 
     print()
-    print(f"{'Batch Size':<12} {'FI-PeSNS (ms)':<16} {'PPH-SNS (ms)':<16} {'FI Throughput':<16} {'PPH Throughput':<16}")
+    print(
+        f"{'Batch Size':<12} {'FI-PeSNS (ms)':<16} {'PPH-SNS (ms)':<16} {'FI Throughput':<16} {'PPH Throughput':<16}"
+    )
     print("-" * 80)
 
     fi_results = []
@@ -131,7 +136,9 @@ def run_batched_benchmark():
             fi_tput_str = f"{fi_result['throughput']:.0f}/s"
             pph_tput_str = f"{pph_result['throughput']:.0f}/s"
 
-            print(f"{batch_size:<12} {fi_time_str:<16} {pph_time_str:<16} {fi_tput_str:<16} {pph_tput_str:<16}")
+            print(
+                f"{batch_size:<12} {fi_time_str:<16} {pph_time_str:<16} {fi_tput_str:<16} {pph_tput_str:<16}"
+            )
 
     print()
     print("=" * 80)
@@ -147,7 +154,7 @@ def run_batched_benchmark():
         print(f"  FI-PeSNS: {fi_max['time_avg']:.2f} ms, {fi_max['throughput']:.0f} solves/sec")
         print(f"  PPH-SNS: {pph_max['time_avg']:.2f} ms, {pph_max['throughput']:.0f} solves/sec")
 
-        time_ratio = pph_max['time_avg'] / fi_max['time_avg'] if fi_max['time_avg'] > 0 else 0
+        time_ratio = pph_max["time_avg"] / fi_max["time_avg"] if fi_max["time_avg"] > 0 else 0
         print(f"  Time Ratio (PPH/FI): {time_ratio:.2f}x")
 
 

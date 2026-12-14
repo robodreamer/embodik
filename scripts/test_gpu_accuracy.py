@@ -32,8 +32,7 @@ print()
 # GPU result - use flattened jacobians
 print("Running GPU batched...")
 gpu_result = solve_velocity_batched(
-    targets, jacobians_flat, C_list, lower, upper,
-    use_gpu=True, casadi_path=DEFAULT_FN_PATH
+    targets, jacobians_flat, C_list, lower, upper, use_gpu=True, casadi_path=DEFAULT_FN_PATH
 )
 print(f"  GPU velocities shape: {gpu_result.velocities.shape}")
 print(f"  GPU velocities[0]: {gpu_result.velocities[0]}")

@@ -169,8 +169,12 @@ def main():
     balanced_ok = results["balanced"]["median_ms"] < 4.0
     differentiation_ok = results["speed"]["median_ms"] < results["precise"]["median_ms"] * 0.5
 
-    print(f"Speed < 3ms:     {'PASS' if speed_ok else 'FAIL'} ({results['speed']['median_ms']:.2f}ms)")
-    print(f"Balanced < 4ms:  {'PASS' if balanced_ok else 'FAIL'} ({results['balanced']['median_ms']:.2f}ms)")
+    print(
+        f"Speed < 3ms:     {'PASS' if speed_ok else 'FAIL'} ({results['speed']['median_ms']:.2f}ms)"
+    )
+    print(
+        f"Balanced < 4ms:  {'PASS' if balanced_ok else 'FAIL'} ({results['balanced']['median_ms']:.2f}ms)"
+    )
     print(f"Speed << Precise: {'PASS' if differentiation_ok else 'FAIL'}")
 
     if speed_ok and balanced_ok and differentiation_ok:

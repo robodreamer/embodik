@@ -34,13 +34,14 @@ def goal_at(scene, k, stress):
     """Goal position/orientation at tick k. Stress scenes drift the goal away for 2 s after tick 100."""
     pos = np.asarray(scene["target"], float).copy()
     if stress and k >= 100:
-        direction = np.array([0.04, 0.03 if scene["idx"] % 2 == 0 else -0.03, 0.0])
+        direction = float(stress) * np.array([0.04, 0.03 if scene["idx"] % 2 == 0 else -0.03, 0.0])
         pos += direction * min((k - 100) * b.DT, 2.0)
     return pos
 
 
 def run_episode(args):
-    scene, method, stress = args
+    scene, method, stress, noise = args
+    nrng = np.random.default_rng(scene["idx"])
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     robot, solver = S.make_solver(scene)
     mon_robot, mon_solver = S.make_solver(scene)
@@ -73,6 +74,10 @@ def run_episode(args):
         if np.any(np.abs(qn - q) / b.DT > vlim * 1.05 + 1e-6):
             viol_vel += 1
         q = qn
+        if (
+            noise > 0.0
+        ):  # tracking-disturbance stress: the bend monitor must catch deviations from the rollout
+            q = np.clip(q + nrng.normal(0.0, noise, q.shape), lo, hi)
         mon_robot.update_configuration(q)
         p = mon_robot.get_frame_pose(b.EE)
         pe.append(float(np.linalg.norm(np.asarray(p.translation) - gp)))
@@ -161,7 +166,7 @@ def cmd_run(a):
     methods = a.methods.split(",") if a.methods else (M.STRESS_METHODS if a.stress else M.METHODS)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    jobs = [(sc, m, a.stress) for m in methods for sc in scenes]
+    jobs = [(sc, m, a.stress_mag if a.stress else 0.0, a.noise) for m in methods for sc in scenes]
     t0 = time.time()
     with Pool(a.procs) as pool:
         rows = pool.map(run_episode, jobs, chunksize=1)
@@ -194,6 +199,15 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--methods", default="")
     r.add_argument("--stress", action="store_true")
+    r.add_argument(
+        "--noise",
+        type=float,
+        default=0.0,
+        help="per-tick joint disturbance std (rad) added after each step",
+    )
+    r.add_argument(
+        "--stress-mag", type=float, default=1.0, help="goal drift multiplier (1 = 8 cm / 2 s)"
+    )
     r.add_argument("--limit", type=int, default=0)
     r.add_argument("--procs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     p = sub.add_parser("report")
