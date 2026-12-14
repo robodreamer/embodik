@@ -47,6 +47,11 @@ release.
 
 ### Compatibility
 
+- `CERTIFIED_BEND` detour steps (rollouts and the executed bend) are checked against the exact
+  collision margin and backtracked or held when a large step would undershoot the
+  first-order collision rows (observed 28.7 mm on a 30 mm margin on RB-Y1). Fixed the stall
+  handler re-registering its relaxed margin as the nominal margin on every
+  `solve_position_step` with `stall_recovery`, which kept `stall_handler_is_relaxed()` false.
 - Native C++ interfaces and public structure layouts have changed. Rebuild
   the core library, Python bindings, and native applications together against
   matching headers; do not mix binaries from earlier releases.

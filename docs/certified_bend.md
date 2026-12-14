@@ -122,9 +122,15 @@ options.primary_allow_min_error_fallback = True   # sticky on the task, see know
 
 On the 124-scene Franka set it solved 121 against 115 for plain `CERTIFIED_BEND`; on
 the fresh frozen Franka set the two are tied (58/61 each, `SCALE` 43, `SCALE` + fallback 48);
-on RB-Y1 (10 s episodes, real-time config) it solved 45/71 against 32 for plain
-`CERTIFIED_BEND` and 34 for `SCALE` + fallback. Treat it as a documented starting point for
+on RB-Y1 (10 s episodes, real-time config, 71 scenes not held out) it solved 44/71 against 31 for plain
+`CERTIFIED_BEND` and 34 for `SCALE` + fallback (repeat runs differ by about +-4 scenes). Treat it as a documented starting point for
 experiments.
+
+![Fresh Franka success](assets/certified_bend/franka_fresh_success.png)
+![RB-Y1 success](assets/certified_bend/rby1_rt_success.png)
+
+![Franka yawed_wall: SCALE stalls, CERTIFIED_BEND reaches the goal](assets/certified_bend/franka_yawed_wall_success.gif)
+![RB-Y1 right_only_shelf](assets/certified_bend/rby1_right_only_success.gif)
 
 ## Limitations
 
@@ -145,6 +151,11 @@ See [Known issues](certified_bend_known_issues.md) for status, evidence and next
   guarantee, and the RB-Y1 base step alone exceeds 10 ms at p99. Search results
   arrive late (about 0.3 s plus search time), so bends commit later than in the
   synchronous mode.
+- Every detour step (in the rollouts and in the executed bend) is checked against the
+  exact collision margin and backtracked or held if it would end below it, because the
+  solver's collision rows are first-order and large bend steps can undershoot by about 1 mm.
+  The stall handler's margin relaxation (a separate, pre-existing feature) can still hold
+  the arm at 27 mm of a 30 mm margin.
 - Candidate detours are Cartesian waypoints with fixed heuristics: 1 mm / 20-tick
   stall test, 1 cm bands, 2 cm waypoint tolerance.
 
