@@ -39,6 +39,7 @@ RT_CONFIG = (
     True,
 )  # dt scale, commit delay, early stop, parallel, max cand, stall rec, nonblocking
 MARGIN_SLACK = 1e-3
+NOMINAL_SLACK = 2e-4  # solver holds the margin to ~1e-4 m; below-nominal = more than 0.2 mm under it
 LAT_TARGET_MS = 10.0
 
 
@@ -185,7 +186,7 @@ def run_episode(rob, scene, method):
         d = float(mon.evaluate_min_collision_distance(q))
         dmin.append(d)
         viol += int(d < rob.margin - MARGIN_SLACK)
-        below += int(d < rob.margin)
+        below += int(d < rob.margin - NOMINAL_SLACK)
         viol_extra += rob.extra_viol(ctx, q)
         p, a = rob.error(ctx, q)
         pe.append(p)
