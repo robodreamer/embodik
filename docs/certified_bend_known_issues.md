@@ -114,7 +114,7 @@ wait on workers was found; the cause of the single event is unknown.
 
 - **Position only, one task.** Only `solve_position_step()` bends; `solve_velocity()`
   and `solve_position()` treat the mode as `SCALE`, and the acceleration solver
-  rejects it. Only the position target of one FrameTask is bent per step (the
+  rejects an active task in this mode with `INVALID_INPUT`. Only the position target of one FrameTask is bent per step (the
   current bend task while it is off its goal, otherwise the eligible target with
   the largest remaining error); orientation is not bent.
 - **Dual-arm stalls.** Two hands stalled symmetrically (RB-Y1 shelf_var and

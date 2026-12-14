@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `certified_bend_*()` / `reset_certified_bend()`. Searches can run on worker solvers
   and commit without blocking the control thread (`set_certified_bend_workers`,
   `configure_certified_bend`). CPU only; `solve_velocity()` and `solve_position()`
-  treat the mode as `SCALE` and the acceleration solver rejects it. Known limits:
+  treat the mode as `SCALE`, and the acceleration solver rejects an active task in this
+  mode with `INVALID_INPUT`. Known limits:
   position only and one task bent per step (dual-arm stalls are not solved), bends
   commit 0.3 s or more after the stall in the real-time configuration, and the
   threaded commit tick is not bit-reproducible. See `docs/certified_bend.md` and
@@ -42,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it applies to one `solve_position_step` call and the task's own
   `allow_min_error_fallback` is restored afterwards. Set the flag on the task to keep
   it across calls.
+- The acceleration solver now rejects an active task whose solve mode is
+  `CERTIFIED_BEND` with `INVALID_INPUT` and a message naming the task. The mode is
+  only defined for `solve_position_step()`; before this fix the acceleration solver
+  accepted such a task and silently solved it as `SCALE` (reporting `SCALE` in
+  `task_modes_effective`), although the documentation said it was rejected. The mode
+  has not shipped in a release, so no released behavior changes.
 
 ## [0.24.0] - 2026-11-20
 

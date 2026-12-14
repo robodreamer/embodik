@@ -258,6 +258,37 @@ TEST_F(AccelerationSolverTest, RequiresExplicitAccelerationLimits) {
   expect_no_motion_outputs(result);
 }
 
+TEST_F(AccelerationSolverTest, RejectsCertifiedBendTasks) {
+  robot_->set_acceleration_limits(vector({0.3, 0.4}));
+  AccelerationSolver solver(robot_);
+  solver.add_joint_task("joint1_task", "joint1", 0.0);
+  AccelerationTaskReference reference;
+  reference.desired_acceleration = vector({1.0});
+  solver.set_task_reference("joint1_task", reference);
+  AccelerationSolveOptions solve_options;
+  solve_options.apply_position_limits = false;
+  solve_options.apply_velocity_limits = false;
+
+  // CERTIFIED_BEND only exists for solve_position_step(): refuse it rather
+  // than silently solving the task as SCALE.
+  solver.get_task("joint1_task")->setSolveMode(TaskSolveMode::kCertifiedBend);
+  const auto rejected = solver.solve(vector({0.0, 0.0}), vector({0.0, 0.0}),
+                                     0.01, solve_options);
+  EXPECT_EQ(rejected.status, SolverStatus::kInvalidInput);
+  EXPECT_NE(rejected.status_message.find("CERTIFIED_BEND"), std::string::npos)
+      << rejected.status_message;
+  EXPECT_NE(rejected.status_message.find("joint1_task"), std::string::npos)
+      << rejected.status_message;
+  expect_no_motion_outputs(rejected);
+
+  // The same task solves normally once its mode is a supported one.
+  solver.get_task("joint1_task")->setSolveMode(TaskSolveMode::kScale);
+  const auto accepted = solver.solve(vector({0.0, 0.0}), vector({0.0, 0.0}),
+                                     0.01, solve_options);
+  ASSERT_EQ(accepted.status, SolverStatus::kSuccess) << accepted.status_message;
+  EXPECT_NEAR(accepted.joint_accelerations(0), 0.3, kTolerance);
+}
+
 TEST_F(AccelerationSolverTest, UsesValidatedModelAccelerationLimits) {
   robot_->set_acceleration_limits(vector({0.3, 0.4}));
   AccelerationSolver solver(robot_);

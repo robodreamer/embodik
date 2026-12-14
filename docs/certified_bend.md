@@ -153,7 +153,8 @@ On Franka the fallback adds nothing; on RB-Y1 the bend helps only together with 
 See [Validation and limitations](certified_bend_known_issues.md) for the evidence and the full list.
 
 - Only `solve_position_step()` bends. `solve_velocity()` and `solve_position()`
-  treat the mode as `SCALE`, and the acceleration solver rejects it.
+  treat the mode as `SCALE`, and the acceleration solver rejects an active task in
+  this mode with `INVALID_INPUT`.
 - Only one FrameTask target is bent per step. In a multi-target call the task
   being bent is kept while it is off its goal; otherwise the eligible target
   with the largest remaining position error is chosen. Two arms stalled at once

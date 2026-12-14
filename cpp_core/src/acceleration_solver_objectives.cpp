@@ -234,6 +234,17 @@ void assemble_objectives(
     const bool allow_fallback = group.front()->getAllowMinErrorFallback();
     Eigen::Index cursor = 0;
     for (const auto &task : group) {
+      if (task->getSolveMode() == TaskSolveMode::kCertifiedBend) {
+        // CERTIFIED_BEND is a solve_position_step() mode. Fail loudly rather
+        // than silently solving the task as SCALE.
+        assembly->status = SolverStatus::kInvalidInput;
+        assembly->message =
+            "task '" + task->getName() +
+            "' uses CERTIFIED_BEND, which only solve_position_step() "
+            "supports; the acceleration solver supports SCALE, "
+            "SCALE_ELASTIC and MIN_ERROR";
+        return;
+      }
       if (canonical_mode(task->getSolveMode()) != mode ||
           task->getAllowMinErrorFallback() != allow_fallback) {
         assembly->status = SolverStatus::kInvalidInput;
