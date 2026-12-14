@@ -3686,9 +3686,16 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
   // repeated calls preserve accumulated stall counters so detection works
   // across successive single-step solve_position_step calls.
   if (options.stall_recovery) {
-    const double nominal =
-        get_collision_min_distance() > 0.0 ? get_collision_min_distance() : 0.0;
-    enable_stall_handler(nominal);
+    // While the handler has relaxed the live margin, that value is its own
+    // state, not the user's nominal: re-registering it as nominal would make
+    // the relaxation permanent (the handler would restore to the relaxed
+    // value and stall_handler_is_relaxed() would read false).
+    if (!stall_config_.enabled || !stall_handler_is_relaxed()) {
+      const double nominal = get_collision_min_distance() > 0.0
+                                 ? get_collision_min_distance()
+                                 : 0.0;
+      enable_stall_handler(nominal);
+    }
   }
 
   if (options.elastic_band && !elastic_band_config_.enabled) {
@@ -5268,9 +5275,16 @@ PositionIKResult KinematicsSolver::solve_position_step_impl(
   // repeated calls preserve accumulated stall counters so detection works
   // across successive single-step solve_position_step calls.
   if (options.stall_recovery) {
-    const double nominal =
-        get_collision_min_distance() > 0.0 ? get_collision_min_distance() : 0.0;
-    enable_stall_handler(nominal);
+    // While the handler has relaxed the live margin, that value is its own
+    // state, not the user's nominal: re-registering it as nominal would make
+    // the relaxation permanent (the handler would restore to the relaxed
+    // value and stall_handler_is_relaxed() would read false).
+    if (!stall_config_.enabled || !stall_handler_is_relaxed()) {
+      const double nominal = get_collision_min_distance() > 0.0
+                                 ? get_collision_min_distance()
+                                 : 0.0;
+      enable_stall_handler(nominal);
+    }
   }
 
   if (options.elastic_band && !elastic_band_config_.enabled) {
