@@ -449,3 +449,46 @@ def test_accept_first_runs_fewer_rollout_steps_and_still_reaches_goal(tmp_path):
         assert _tool_error(robot, trace[-1]) < 5e-3
         assert min(_clearances(tmp_path, trace)) >= _MIN_DISTANCE - 1e-6
     assert steps[True] <= steps[False]
+
+
+def test_multi_target_bends_the_stalled_task_even_when_it_is_not_first(tmp_path):
+    """The stalled task of a multi-target command is bent, not just the first listed one."""
+    text = _write_board_stage_urdf(tmp_path).read_text()
+    free = """
+          <link name="free_tool"/>
+          <joint name="slide_y" type="prismatic">
+            <parent link="base"/><child link="free_tool"/><axis xyz="0 1 0"/>
+            <limit lower="-1" upper="1" effort="10" velocity="2"/>
+          </joint>
+        </robot>"""
+    path = tmp_path / "two_tasks.urdf"
+    path.write_text(text.replace("</robot>", free))
+    robot = eik.RobotModel(str(path), floating_base=False)
+    solver = eik.KinematicsSolver(robot)
+    solver.dt = 0.02
+    solver.enable_position_limits(True)
+    solver.enable_velocity_limits(True)
+    for name in ("free", "tool"):  # the free task is listed first
+        solver.add_frame_task(
+            name, "free_tool" if name == "free" else name, eik.TaskType.FRAME_POSITION
+        )
+    solver.configure_collision_constraint(
+        min_distance=_MIN_DISTANCE, include_pairs=list(robot.get_collision_pair_names())
+    )
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND)
+    free_goal = np.eye(4)
+    free_goal[:3, 3] = [0.0, 0.1, 0.0]  # reachable immediately, never stalls
+    q = np.array([_START_Q[0], _START_Q[1], 0.0])
+    committed = False
+    for _ in range(250):
+        goal = _goal_pose()
+        targets = [
+            eik.TaskTarget("free", free_goal, 10.0, 0.0),
+            eik.TaskTarget("tool", goal, 10.0, 0.0),
+        ]
+        result = solver.solve_position_step(q, targets, options)
+        committed = committed or result.certified_bend_certificate_ok
+        q = np.asarray(result.q_solution, dtype=float).copy()
+    assert committed
+    robot.update_configuration(q)
+    assert np.linalg.norm(robot.get_frame_pose("tool").translation - _GOAL) < 1e-2
