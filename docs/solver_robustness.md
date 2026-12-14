@@ -1,5 +1,11 @@
 # Solver robustness and recovery
 
+## 0.25.0 release status
+
+The 0.24.0 status below still applies. The experimental, opt-in
+`CERTIFIED_BEND` mode added in 0.25.0 has simulation evidence only; it does not
+change the unqualified items, and no hardware or hard real-time claim is made for it.
+
 ## 0.24.0 release status
 
 The criteria below remain development and qualification goals. The foundation

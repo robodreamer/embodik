@@ -34,7 +34,7 @@ stay focused on targets and visualization.
 </div>
 </div>
 
-See the [0.24.0 release scope](release_scope.md) for functional support,
+See the [release scope](release_scope.md) for functional support,
 experimental APIs and the limits of recovery and real-time claims.
 
 ## GPU WBC: 1,024 Independent Worlds

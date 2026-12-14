@@ -1,4 +1,24 @@
-# 0.24.0 release scope
+# Release scope
+
+## 0.25.0
+
+0.25.0 adds the experimental, opt-in `TaskSolveMode.CERTIFIED_BEND` for
+`solve_position_step()`. `SCALE` remains the default and nothing enables the new
+mode implicitly. It is CPU only and has been evaluated in simulation only (Franka
+shelf and wall scenes and RB-Y1 whole-body scenes); no hardware run is part of this
+release, and no real-time claim is made for RB-Y1. See [Certified Bend](certified_bend.md)
+and [its validation and limitations](certified_bend_known_issues.md).
+
+This release also changes behavior for existing callers in two ways, both listed
+under Fixed in the changelog: the stall handler keeps its configured nominal
+collision margin for `stall_recovery=True` callers (`stall_recovery` defaults to
+`False`), and `PositionStepOptions.primary_allow_min_error_fallback` applies to one
+call only. The acceleration solver now rejects an active task in
+`CERTIFIED_BEND` mode with `INVALID_INPUT`.
+
+The 0.24.0 scope below still applies unless stated above.
+
+## 0.24.0
 
 0.24.0 is a numerical-library foundation release: constrained velocity IK
 reliability fixes, standalone CPU optimization interfaces, explicit diagnostics,

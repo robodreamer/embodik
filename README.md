@@ -142,7 +142,7 @@ Seer controller ports and the mjviser policy flags.
 
 ## 🧰 Core Capabilities
 
-See the [0.24.0 release scope](docs/release_scope.md) for supported contracts,
+See the [release scope](docs/release_scope.md) for supported contracts,
 experimental APIs and unqualified recovery and real-time behavior.
 
 - ⚙️ C++ IK core with Nanobind Python bindings.
