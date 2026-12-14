@@ -356,3 +356,58 @@ def test_resetting_with_pending_search_is_safe(tmp_path):
     assert pending
     solver.reset_certified_bend()
     assert solver.certified_bend_is_expanded() is False
+
+
+def test_nonblocking_commit_never_commits_before_delay_and_reaches_goal(tmp_path):
+    import time
+
+    delay = 3
+    robot, solver = _make_solver_with_workers(
+        tmp_path,
+        2,
+        commit_delay_ticks=delay,
+        parallel=True,
+        nonblocking_commit=True,
+    )
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND)
+    # Paced like a real controller so the worker threads can finish.
+    q = _START_Q.copy()
+    trace, results = [], []
+    for _ in range(600):
+        result = solver.solve_position_step(q, _goal_pose(), "tool", options)
+        q = np.asarray(result.q_solution, dtype=float).copy()
+        trace.append(q)
+        results.append(result)
+        time.sleep(0.002)
+    pending = [k for k, r in enumerate(results) if r.certified_bend_search_pending]
+    commits = [k for k, r in enumerate(results) if r.certified_bend_certificate_ok]
+    assert pending and commits
+    # Never earlier than the delay; later when the rollouts were not done yet.
+    assert commits[0] - pending[0] >= delay
+    assert all(not r.certified_bend_active for r in results[: commits[0] + 1])
+    assert max(r.certified_bend_delta for r in results) <= 0.2 + 1e-12
+    assert _tool_error(robot, trace[-1]) < 5e-3
+    assert min(_clearances(tmp_path, trace)) >= _MIN_DISTANCE - 1e-6
+
+
+def test_nonblocking_commit_does_not_wait_for_slow_rollouts(tmp_path):
+    import time
+
+    _, seq = _make_solver_with_workers(tmp_path, 0)
+    _, seq_results = _rollout(seq, _options(eik.TaskSolveMode.CERTIFIED_BEND), 200)
+    search_ms = max(r.certified_bend_search_time_ms for r in seq_results)
+    if search_ms < 60.0:
+        pytest.skip("search too fast on this machine to separate from step cost")
+
+    _, solver = _make_solver_with_workers(
+        tmp_path, 2, commit_delay_ticks=1, parallel=True, nonblocking_commit=True
+    )
+    options = _options(eik.TaskSolveMode.CERTIFIED_BEND)
+    q = _START_Q.copy()
+    worst = 0.0
+    for _ in range(200):
+        t0 = time.perf_counter()
+        result = solver.solve_position_step(q, _goal_pose(), "tool", options)
+        worst = max(worst, (time.perf_counter() - t0) * 1e3)
+        q = np.asarray(result.q_solution, dtype=float).copy()
+    assert worst < 0.5 * search_ms, (worst, search_ms)

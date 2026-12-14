@@ -1048,13 +1048,17 @@ public:
   ///  - parallel: run worker rollouts on threads (false runs them inline at
   ///    the commit tick, with identical results).
   ///  - max_candidates (> 0): keep only the first N candidate plans.
+  ///  - nonblocking_commit: with async workers, never block on unfinished
+  ///    rollouts; the commit slips to the first tick on which they are done
+  ///    (hard per-tick latency, but the commit tick is then timing dependent)
   ///  - rollout_stall_recovery: keep the step's stall recovery on in rollouts
   ///    (faithful to execution, but several times slower per rollout step).
   void configure_certified_bend(double rollout_dt_scale = 1.0,
                                 int commit_delay_ticks = 0,
                                 bool early_stop = false, bool parallel = true,
                                 int max_candidates = 0,
-                                bool rollout_stall_recovery = true);
+                                bool rollout_stall_recovery = true,
+                                bool nonblocking_commit = false);
 
   /// Solvers used to run certificate rollouts concurrently. Each worker must be
   /// built like this solver (same robot model copy, task names, collision and
@@ -1674,6 +1678,7 @@ private:
     bool parallel = true;
     int max_candidates = 0;
     bool rollout_stall_recovery = true;
+    bool nonblocking_commit = false;
   };
 
   PositionIKResult solve_position_step_certified_bend(
