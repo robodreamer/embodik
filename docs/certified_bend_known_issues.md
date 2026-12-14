@@ -414,15 +414,8 @@ machine), so they are not attributable to the bend. low_shelf has n = 1, so fami
 claims are not supported. "Fresh" means unseen seeds of the same generator, not a new
 distribution.
 
-![Fresh Franka success](assets/certified_bend/franka_fresh_success.png)
-![Fresh Franka latency](assets/certified_bend/franka_fresh_latency.png)
-
-Representative episodes (synchronous-search configuration, tip trails; orange = bend active):
+Representative episodes (rendered for the PR discussion, not stored in the repo; synchronous-search configuration, tip trails, orange = bend active):
 `low_shelf` success, `yawed_wall` success, `slot` failure (`CB` also fails there).
-
-![Franka low_shelf](assets/certified_bend/franka_low_shelf_success.gif)
-![Franka yawed_wall](assets/certified_bend/franka_yawed_wall_success.gif)
-![Franka slot failure](assets/certified_bend/franka_slot_failure.gif)
 
 **1 mm goal nudge** (goal moved 1 mm, 3 ticks after a search launched, RT config):
 Franka 20 of 61 episodes launched a search: nudge-tick latency max 2.01 ms, episode max
@@ -458,16 +451,10 @@ of the losses being shelf_var #5 through the guard), net 32 -> 31, 45 -> 44 and 
 **+-4 scenes**; the 49 of eps 0.05 is not evidence that it is better than the 44 of the default
 preset. Franka successes did not change at all between the two runs.
 
-![RB-Y1 success](assets/certified_bend/rby1_rt_success.png)
-![RB-Y1 latency](assets/certified_bend/rby1_rt_latency.png)
-
-Representative RB-Y1 episodes (right hand, synchronous search, `SCALE` grey, `SCALE`+fallback
+Representative RB-Y1 episodes (rendered for the PR discussion, not stored in the repo; right hand, synchronous search, `SCALE` grey, `SCALE`+fallback
 blue, `CB`+fallback red; orange = bend active): `right_only_shelf` #4013 (`CB` + fallback
 reaches the goal, `SCALE` + fallback stalls 25.7 cm away) and `shelf_var` #8, a dual-arm shelf
 failure shown on purpose: both methods stall (34-36 cm from the goal) because only one task is bent.
-
-![RB-Y1 right_only_shelf](assets/certified_bend/rby1_right_only_success.gif)
-![RB-Y1 shelf_var](assets/certified_bend/rby1_shelf_var.gif)
 
 **Clearance and relaxation on RB-Y1 (resolved, two defects).** All remaining violation ticks
 (`< margin - 1 mm`) are stall-handler margin relaxation: narrow_shelf #2007 and #2018 (958-984
@@ -522,7 +509,6 @@ Franka set: yes (58 vs 43 and 48). (2) no more hard violations than `SCALE`: Fra
 RB-Y1: equal in kind (all remaining violation ticks are the stall handler's designed
 relaxation; the non-relaxation dip is fixed). (3) tick latency near `SCALE` and nudge tick <
 10 ms: Franka yes; RB-Y1 nudge yes (3.5 ms), tick latency not (base step).
-
 
 ## 11. Open items before this is more than experimental
 

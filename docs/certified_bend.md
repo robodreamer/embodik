@@ -126,16 +126,9 @@ on RB-Y1 (10 s episodes, real-time config, 71 scenes not held out) it solved 44/
 `CERTIFIED_BEND` and 34 for `SCALE` + fallback (repeat runs differ by about +-4 scenes). Treat it as a documented starting point for
 experiments.
 
-![Fresh Franka success](assets/certified_bend/franka_fresh_success.png)
-![RB-Y1 success](assets/certified_bend/rby1_rt_success.png)
-
-![Franka yawed_wall: SCALE stalls, CERTIFIED_BEND reaches the goal](assets/certified_bend/franka_yawed_wall_success.gif)
-![RB-Y1 right_only_shelf](assets/certified_bend/rby1_right_only_success.gif)
-
 ## Limitations
 
 See [Known issues](certified_bend_known_issues.md) for status, evidence and next steps.
-
 
 - Only `solve_position_step()` bends. `solve_velocity()` and `solve_position()`
   treat the mode as `SCALE`, and the acceleration solver rejects it.
