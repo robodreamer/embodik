@@ -896,6 +896,10 @@ NB_MODULE(_embodik_impl, m) {
               &eik::PositionIKResult::certified_bend_candidates_evaluated)
       .def_ro("certified_bend_budget_used",
               &eik::PositionIKResult::certified_bend_budget_used)
+      .def_ro("certified_bend_search_pending",
+              &eik::PositionIKResult::certified_bend_search_pending)
+      .def_ro("certified_bend_search_time_ms",
+              &eik::PositionIKResult::certified_bend_search_time_ms)
       .def_prop_ro(
           "diagnostics",
           [](const eik::PositionIKResult &r) {
