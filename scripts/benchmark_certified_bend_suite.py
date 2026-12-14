@@ -111,6 +111,10 @@ def run_episode(args):
 
 
 def cmd_gen(a):
+    if a.seed_base:
+        S.SEED_BASE = (
+            a.seed_base
+        )  # build_one reads the module attribute; Pool workers fork after this
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "frozen_params.json").write_text(json.dumps(S.frozen_params(), indent=1))
@@ -197,6 +201,9 @@ def main():
     g.add_argument("--out", default="certified_bend_heldout")
     g.add_argument("--per-family", type=int, default=40)
     g.add_argument("--procs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    g.add_argument(
+        "--seed-base", type=int, default=0, help="override the scene seed base (fresh held-out set)"
+    )
     r = sub.add_parser("run")
     r.add_argument("--scenes", required=True)
     r.add_argument("--out", required=True)

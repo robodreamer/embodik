@@ -1,0 +1,34 @@
+{
+  "_note": "Frozen BEFORE the fresh held-out Franka scenes (seed base 7000) were generated or any method was run on them. Nothing below may change after generation.",
+  "frozen_at": "2026-11-30, before scene generation (see the git commit time of this file)",
+  "certified_bend": {
+    "bend_epsilon": 0.25,
+    "bend_epsilon_variant": 0.05,
+    "bend_duration": 2.5,
+    "bend_total_budget": 0.6,
+    "bend_horizon": 1.5,
+    "stale_joint_tolerance_rad": 0.02,
+    "execution": "hand back to SCALE at the certified horizon (certified_time); no uncertified tail"
+  },
+  "real_time_config": {
+    "workers": 7,
+    "configure_certified_bend": {"rollout_dt_scale": 1.0, "commit_delay_ticks": 30, "early_stop": false, "parallel": true, "max_candidates": 0, "rollout_stall_recovery": true, "nonblocking_commit": true},
+    "pacing": "serial, one process, 100 Hz deadline pacing; latency = wall time of solve_position_step"
+  },
+  "preset_cb_plus_fallback": {"primary_allow_min_error_fallback": true, "note": "documented preset; library default stays SCALE, CERTIFIED_BEND stays opt-in"},
+  "methods_paced": ["SCALE", "SCALE+MINERR_fb", "CB_rt", "CB+fb_rt", "CB+fb_rt_eps05"],
+  "methods_pool_unpaced_reference": ["MIN_ERROR", "SCALE_ELASTIC", "SCALE+band", "CERTIFIED_BEND (sequential)"],
+  "violation_metric": "second solver evaluate_min_collision_distance(q) < margin - 1 mm, identical for Franka and RB-Y1; stall-handler relaxation ticks (stall_handler_is_relaxed) and below-nominal ticks (< margin) reported separately",
+  "franka": {"gain": 5.0, "min_dist": 0.03, "dt": 0.01, "ticks": 600, "pos_tol_m": 0.01, "ori_tol_deg": 3.0,
+             "families": ["low_shelf", "slot", "box_goal", "wall_gap", "yawed_wall"],
+             "seed_base": 7000, "per_family": 40, "oracle": "certified_bend_scenes.goal_exists (14 seeds, 140 iters), unchanged",
+             "generator": "unchanged since the first held-out set; only the seed base differs"},
+  "rby1": {"ticks": 1000, "min_dist": 0.03, "dt": 0.01, "scenes": "the existing 71 scenes (not fresh; used for design diagnosis earlier)", "com_margin": 0.10},
+  "latency_target_ms": 10.0,
+  "goal_nudge_check": "1 mm z shift of the goal 3 ticks after a rollout search launches; report nudge-tick latency",
+  "success_claims_checked": [
+    "CB+fb_rt success on the fresh Franka set is compared with SCALE and SCALE+MINERR_fb (paired by scene)",
+    "CB_rt introduces no more hard violations (< margin-1mm) than SCALE",
+    "CB_rt p99 latency vs SCALE under identical pacing; nudge tick < 10 ms"
+  ]
+}
