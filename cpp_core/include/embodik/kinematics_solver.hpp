@@ -17,6 +17,7 @@
 #include <embodik/pose_task_group.hpp>
 #include <embodik/robot_model.hpp>
 #include <embodik/sphere_broadphase.hpp>
+#include <atomic>
 #include <embodik/tasks.hpp>
 #include <embodik/types.hpp>
 #include <limits>
@@ -1065,6 +1066,13 @@ public:
   /// limit configuration) and must not be used elsewhere; every rollout starts
   /// from a copy of this solver's position-step state at the stall tick. With no workers, rollouts run
   /// sequentially on this solver and restore its state.
+  /// Exact branch-and-bound on the certificate search (default on): stop a
+  /// rollout once its regression integral exceeds that of an already finished
+  /// rollout in the best error band, since it can no longer be selected.
+  void set_certified_bend_pruning(bool enable) {
+    certified_bend_config_.prune = enable;
+  }
+
   void set_certified_bend_workers(
       std::vector<std::shared_ptr<KinematicsSolver>> workers);
   std::size_t certified_bend_worker_count() const;
@@ -1419,6 +1427,13 @@ public:
   std::optional<double> evaluate_min_collision_distance(
       const Eigen::VectorXd &current_q = Eigen::VectorXd());
 
+  /// True when some active collision pair is closer than `threshold`.
+  /// Same answer as `evaluate_min_collision_distance(q) < threshold`, but pairs
+  /// that the sphere broadphase certifies to be farther than the threshold are
+  /// skipped and the scan stops at the first violating pair.
+  bool collision_distance_below(const Eigen::VectorXd &current_q,
+                                double threshold);
+
   /**
    * @brief Retrieve the list of currently active collision pairs (after
    * include/exclude filtering).
@@ -1664,6 +1679,9 @@ private:
     int horizon_steps = 1;
     int max_phase_steps = 5;
     bool early_stop = true;
+    // Smallest integral of a finished rollout that reached the goal band;
+    // rollouts that exceed it cannot be selected and stop early. Null = off.
+    std::shared_ptr<std::atomic<double>> prune_bound;
   };
   struct CertifiedBendRolloutOutcome {
     bool feasible = false;
@@ -1679,6 +1697,7 @@ private:
     int max_candidates = 0;
     bool rollout_stall_recovery = true;
     bool nonblocking_commit = false;
+    bool prune = true;
   };
 
   PositionIKResult solve_position_step_certified_bend(

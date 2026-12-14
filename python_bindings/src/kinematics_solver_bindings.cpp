@@ -764,6 +764,11 @@ void bind_kinematics_solver(nb::module_ &m) {
            nb::arg("max_candidates") = 0, nb::arg("rollout_stall_recovery") = true, nb::arg("nonblocking_commit") = false,
            "Tune the certificate: coarser rollout dt, asynchronous commit "
            "delay (with workers), early stop, threaded workers, candidate cap.")
+      .def("set_certified_bend_pruning",
+           &KinematicsSolver::set_certified_bend_pruning, nb::arg("enable"),
+           "Exact branch-and-bound on the certificate search (default on): "
+           "stop rollouts that can no longer be selected. Same result, less "
+           "work.")
       .def("set_certified_bend_workers",
            &KinematicsSolver::set_certified_bend_workers, nb::arg("workers"),
            "Solvers (built like this one) that run certificate rollouts "

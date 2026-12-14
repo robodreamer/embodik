@@ -48,48 +48,59 @@ This page is updated as the held-out, RB-Y1 and full-method evaluations finish.
 - **Next.** Only worth revisiting once the GPU backend has collision rows
   (see "Future directions": batched learned dynamics).
 
-## 3. Latency: the certificate is not yet hard real-time
+## 3. Latency: the certificate cost, profiled and cut
 
-Measured on 12 stall scenes (7200 ticks), one process, async runs paced at
-100 Hz, 8-core CPU:
+Profiling (callgrind, instructions inside `solve_position_step`) found that
+**87% of a stall-regime step was one full exact collision scan**: at the end of
+`solve_position_step`, whenever a candidate was rejected or a stall escape ran,
+the solver called `evaluate_min_collision_distance(q)` over all 75 pairs, with no
+broadphase culling (about 4.2 ms), only to test `distance < min_distance - tol`.
+Parked on the collision floor that happens every tick, and every certificate
+rollout step. The QP (`solve_velocity`) was 11%.
+
+Two changes, both exact (158 traces, 79 scenes x {SCALE, CERTIFIED_BEND}, are
+bit-identical to the original build):
+
+1. `collision_distance_below(q, threshold)`: same predicate, but pairs the
+   sphere broadphase certifies as farther than the threshold are skipped, and the
+   scan stops at the first violation. A stall step went from 4.9 ms to 0.48 ms.
+2. Exact branch-and-bound on the search (`set_certified_bend_pruning`, default
+   on): a rollout stops once its regression integral exceeds that of a finished
+   rollout that reached the goal band, because it can no longer be selected.
+
+Search cost on the benchmark: 60.6 s to 26.0 s over 79 scenes (2.3x).
+
+Measured on 12 stall scenes (7200 ticks), one process, async runs paced at 100 Hz:
 
 | Configuration | Success | p50 ms | p99 ms | p99.9 ms | max ms | ticks over 10 ms |
 |---|---|---|---|---|---|---|
-| sequential, sync | 12/12 | 0.21 | 5.66 | 1612.7 | 3651 | 18 |
-| 4 threads, sync join | 12/12 | 0.23 | 5.86 | 651.5 | 1482 | 18 |
-| 7 threads, sync join | 12/12 | 0.20 | 5.93 | 569.2 | 937 | 18 |
-| 4 threads, async, delay 30 | 12/12 | 0.48 | 5.95 | 381.8 | 1112 | 17 |
-| 7 threads, async, delay 30 | 12/12 | 0.51 | 6.23 | 286.1 | 666 | 16 |
-| 7 threads, async, delay 60 | 12/12 | 0.60 | 7.01 | 9.8 | 456 | 7 |
-| 7 threads, async, delay 100 | 12/12 | 0.71 | 6.56 | 9.1 | 1110 (one tick) | 4 |
-| 7 threads, async, delay 150 | 9/12 | 0.83 | 5.68 | 7.8 | 12.1 | 2 |
+| sequential, sync (before: median search 1440 ms, max 3647) | 12/12 | 0.22 | 1.42 | 865.7 | 1209 | 17 |
+| 4 threads, sync join (before: 640 / 1478) | 12/12 | 0.22 | 1.48 | 284.9 | 462 | 17 |
+| 7 threads, sync join (before: 485 / 937) | 12/12 | 0.23 | 1.35 | 219.7 | 416 | 17 |
+| 7 threads, async delay 30, blocking commit | 12/12 | 0.53 | 1.91 | 4.1 | 124.6 | 3 |
+| 7 threads, async delay 30, non-blocking commit | 12/12 | 0.50 | 1.69 | 2.3 | 6.4 | 0 |
 
-- **Thread speedup is modest.** Median search 1440 ms (sequential) to 640 ms
-  (4 threads) to 485 ms (7 threads), 2.3x and 3x. The critical path is the
-  longest single rollout; collision-stall steps inside a rollout cost about
-  4-5 ms each, and the plans are not balanced.
-- **Commit delay costs success.** Tuning set, async commit: delay 0/20/60 all
-  79/79; delay 100 78/79; delay 150 76/79; delay 200 74/79. While the search
-  runs, `SCALE` keeps stepping in the stall.
-- **Residual over-10 ms ticks.** The p99 of about 6 ms is the `SCALE`
-  collision-stall step itself, not the certificate. At delay 100 four ticks
-  went over 10 ms (10.1-14 ms), and a blocking join at the commit tick took up
-  to 71 ms when the search finished right at the deadline.
-- **Unexplained spike.** One 1110 ms tick (scene 172, tick 213, delay 100) had
-  no recorded search time and did not reproduce in three reruns. Probably OS
-  scheduling, unproven.
-- **Mitigation added.** `configure_certified_bend(..., nonblocking_commit=True)`
-  never joins unfinished rollouts; the commit slips to the first tick on which
-  they are done. This gives a hard per-tick bound for the join, at the price that
-  the commit tick depends on wall-clock timing (not reproducible bit for bit).
-  Threaded and inline results are identical when the commit tick is fixed.
-- **Status.** Real-time p99.9 is about 9 ms only with 7 threads and a 0.6-1.0 s
-  delay. Not a hard guarantee.
-- **Next.** Balance plans across threads by cost, cache or share rollout prefixes
-  (the first phase of many plans is identical), cut per-step cost inside rollouts
-  (a stall-step fast path), and rank candidates so the certificate can stop at
-  the first acceptable one. Early stop on the final waypoint alone cost success
-  (76/79).
+- **Before the fix** the same async setups needed a 0.6-1.0 s delay for
+  p99.9 under 10 ms (7 threads, delay 100: p99.9 9.1 ms but a 1110 ms tick) and
+  the p99 was about 6 ms because every stall step paid the scan.
+- **Commit delay still costs success when it is long.** Tuning set, async commit:
+  delay 0/20/60: 79/79; 100: 78/79; 150: 76/79; 200: 74/79 (measured before the
+  speedup; the delay needed is now much shorter).
+- **Remaining cost.** After fix 1 a search is 62% Eigen dense solves (the
+  `JacobiSVD` inside `RecoverZeroScaleTask` alone is about 26%), 15% coal
+  distance (post-step recovery margins), 13% allocation. Thread speedup is still
+  limited by the longest rollout.
+- **Non-blocking commit** (`configure_certified_bend(..., nonblocking_commit=True)`)
+  never joins unfinished rollouts, at the price that the commit tick depends on
+  wall-clock timing (not bit-reproducible). Threaded and inline results are
+  identical when the commit tick is fixed.
+- **Unexplained spike.** One 1110 ms tick (scene 172, delay 100, before the fix,
+  search time 0) did not reproduce in three reruns and has not been seen since.
+- **Status.** Per-tick bound met on 12 scenes (max 6.4 ms); 79-scene success with
+  the 0.3 s non-blocking configuration is still to be measured.
+- **Next.** Replace `JacobiSVD` in the zero-scale recovery with a cheaper
+  decomposition and check tolerance-level equivalence on the suite; cache
+  recovery-margin distances across the rollout; balance plans across threads.
 
 ## 4. The tuning set was also the evaluation set
 

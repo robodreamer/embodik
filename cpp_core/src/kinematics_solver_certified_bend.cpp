@@ -409,6 +409,10 @@ KinematicsSolver::run_certified_bend_rollout(
     }
     elapsed += spec.tick;
     integral += delta * spec.tick;
+    if (spec.prune_bound &&
+        integral > spec.prune_bound->load(std::memory_order_relaxed)) {
+      return outcome; // cannot beat a finished rollout in the best band
+    }
     errors.push_back(error);
     const bool final_phase = cursor.phase + 1 >= plan.waypoints.size();
 
@@ -426,6 +430,12 @@ KinematicsSolver::run_certified_bend_rollout(
   outcome.final_error = error;
   outcome.integral = integral;
   outcome.steps = steps;
+  if (spec.prune_bound && error_band(error) == 0) {
+    double seen = spec.prune_bound->load(std::memory_order_relaxed);
+    while (integral < seen && !spec.prune_bound->compare_exchange_weak(
+                                  seen, integral, std::memory_order_relaxed)) {
+    }
+  }
   return outcome;
 }
 
@@ -438,6 +448,10 @@ KinematicsSolver::start_certified_bend_search(
   pending->plans = std::move(plans);
   pending->outcomes.resize(pending->plans.size());
   pending->spec = std::move(spec);
+  if (certified_bend_config_.prune) {
+    pending->spec.prune_bound = std::make_shared<std::atomic<double>>(
+        std::numeric_limits<double>::infinity());
+  }
   pending->step = std::move(step);
   pending->q0 = q0;
   pending->position = position;

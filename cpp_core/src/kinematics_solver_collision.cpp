@@ -625,6 +625,76 @@ KinematicsSolver::evaluate_min_collision_distance(const Eigen::VectorXd &current
 #endif
 }
 
+bool KinematicsSolver::collision_distance_below(const Eigen::VectorXd &current_q,
+                                                double threshold) {
+#ifdef PINOCCHIO_WITH_HPP_FCL
+  if (!robot_->has_collision_geometry()) {
+    return false;
+  }
+  const ScopedRobotKinematicsRestore restore_robot_state(*robot_);
+  if (current_q.size() > 0) {
+    if (current_q.size() != robot_->nq()) {
+      throw std::runtime_error(
+          "Invalid configuration size for collision evaluation.");
+    }
+    if (!current_q.allFinite()) {
+      throw std::runtime_error(
+          "Collision evaluation configuration must be finite.");
+    }
+    robot_->update_kinematics(current_q);
+  } else {
+    robot_->update_kinematics(robot_->get_current_configuration());
+  }
+  const auto *collision_model =
+      static_cast<const RobotModel &>(*robot_).collision_model();
+  auto *collision_data = robot_->collision_data();
+  if (collision_model == nullptr || collision_data == nullptr) {
+    return false;
+  }
+  pinocchio::updateGeometryPlacements(robot_->model(), robot_->data(),
+                                      *collision_model, *collision_data);
+  const auto &pairs = collision_model->collisionPairs;
+  const bool use_broadphase =
+      sphere_broadphase_enabled_ && sphere_broadphase_.is_built();
+  const double cutoff = threshold + sphere_broadphase_.safety_margin;
+  const auto &oMi = robot_->data().oMi;
+  for (std::size_t idx = 0; idx < pairs.size(); ++idx) {
+    if (!collision_data->activeCollisionPairs.empty() &&
+        !collision_data->activeCollisionPairs[idx]) {
+      continue;
+    }
+    if (use_broadphase && pairs[idx].first < sphere_broadphase_.size() &&
+        pairs[idx].second < sphere_broadphase_.size()) {
+      const auto joint_a =
+          collision_model->geometryObjects[pairs[idx].first].parentJoint;
+      const auto joint_b =
+          collision_model->geometryObjects[pairs[idx].second].parentJoint;
+      if (joint_a < static_cast<pinocchio::JointIndex>(oMi.size()) &&
+          joint_b < static_cast<pinocchio::JointIndex>(oMi.size())) {
+        const double lower_bound = collision_pair_lower_bound_for_threshold(
+            sphere_broadphase_, pairs[idx].first, pairs[idx].second,
+            oMi[joint_a], oMi[joint_b], cutoff);
+        if (std::isfinite(lower_bound) && lower_bound > cutoff) {
+          continue; // certified farther than the threshold
+        }
+      }
+    }
+    detail::compute_policy_collision_distance(
+        *collision_model, *collision_data, idx,
+        has_collision_trajectory_floor_anchor());
+    const double distance = collision_data->distanceResults[idx].min_distance;
+    if (std::isfinite(distance) && distance < threshold) {
+      return true;
+    }
+  }
+  return false;
+#else
+  (void)current_q;
+  (void)threshold;
+  return false;
+#endif
+}
+
 std::optional<double>
 KinematicsSolver::evaluate_min_collision_distance_targeted(
     const Eigen::VectorXd &current_q,
@@ -1523,10 +1593,14 @@ KinematicsSolver::get_collision_pair_min_distance_overrides() const {
 
 std::string KinematicsSolver::canonical_pair_key(const std::string &a,
                                                  const std::string &b) const {
-  if (a <= b) {
-    return a + "|" + b;
-  }
-  return b + "|" + a;
+  const bool a_first = a <= b;
+  const std::string &first = a_first ? a : b;
+  const std::string &second = a_first ? b : a;
+  std::string key;
+  key.reserve(first.size() + second.size() + 1);
+  key.append(first).push_back('|');
+  key.append(second);
+  return key;
 }
 
 bool KinematicsSolver::collision_pair_allowed(const std::string &a,
