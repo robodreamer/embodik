@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rollout_stall_recovery`), with `certified_bend_search_pending` and
   `certified_bend_search_time_ms` diagnostics. Threaded results equal inline
   results for a fixed commit tick. See `docs/certified_bend_known_issues.md`.
+- `CERTIFIED_BEND` fixes after independent review: a goal change or solver teardown no
+  longer waits for in-flight rollouts (cancel flag, no join on the control thread); a
+  committed bend never runs past the horizon it was certified for; per-call bend
+  options are restored after the call (a `CERTIFIED_BEND` call no longer leaves the task
+  bending for later `SCALE` calls); the bend budget is kept per task; async results are
+  discarded on joint-space drift; rollouts no longer perturb collision data of later
+  steps. `primary_allow_min_error_fallback` still persists on the task.
 
 ## [0.24.0] - 2026-11-20
 

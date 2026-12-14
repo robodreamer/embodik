@@ -1,7 +1,11 @@
 # Certified Bend: known issues and open questions
 
-Status of `TaskSolveMode.CERTIFIED_BEND` (experimental). Every entry has a
-status and a proposed next-iteration fix. Numbers come from
+Status of `TaskSolveMode.CERTIFIED_BEND` (experimental, opt-in; the library
+default stays `SCALE`). Every entry has a status and a proposed next-iteration
+fix. Claims on this page are limited to what the cited runs show: the mode helps
+on the Franka shelf/wall corner families it was built for, it is not shown to
+help dual-arm whole-body stalls without the `MIN_ERROR` fallback, and the latency
+bound is measured, not guaranteed. Numbers come from
 `scripts/benchmark_certified_bend.py` (79 Franka shelf/wall corner scenes whose
 goal a collision-aware IK oracle found reachable, 600 ticks at dt = 0.01 s).
 This page is updated as the held-out, RB-Y1 and full-method evaluations finish.
@@ -96,8 +100,22 @@ Measured on 12 stall scenes (7200 ticks), one process, async runs paced at 100 H
   identical when the commit tick is fixed.
 - **Unexplained spike.** One 1110 ms tick (scene 172, delay 100, before the fix,
   search time 0) did not reproduce in three reruns and has not been seen since.
-- **Status.** Per-tick bound met on 12 scenes (max 6.4 ms); 79-scene success with
-  the 0.3 s non-blocking configuration is still to be measured.
+- **Goal change used to stall the control thread (fixed).** An independent review
+  found that resetting the bend state on a goal change (and the solver destructor)
+  joined the in-flight rollout threads: a 1 mm goal nudge while a search was pending
+  cost 258-302 ms on the Franka tuning scenes 8/12/26 even in the non-blocking
+  configuration. Searches are now shared state held by detached worker threads; dropping
+  the owner handle only sets a cancel flag, workers poll it between rollout steps, and
+  only the solver destructor waits for the per-solver live-thread counter (never the
+  control path). Same repro after the fix: nudge tick 0.6-0.9 ms (episode max 2.2 ms).
+  On the fresh set (section 10) the nudge tick was at most 1.07 ms on Franka over 20
+  episodes that launched a search. Regression tests: Python
+  `test_goal_change_with_pending_search_does_not_block_the_control_thread`, native
+  `GoalChangeWithPendingSearchNeverWaitsForRollouts`.
+- **Status.** Control-thread blocking on goal change fixed. The tick bound is measured,
+  not guaranteed: it needs worker threads, an async commit delay and the non-blocking
+  commit, and occasional multi-ms outliers appear on a shared box (section 10 shows
+  them for plain `SCALE` too).
 - **Next.** Replace `JacobiSVD` in the zero-scale recovery with a cheaper
   decomposition and check tolerance-level equivalence on the suite; cache
   recovery-margin distances across the rollout; balance plans across threads.
@@ -131,7 +149,28 @@ family (13/16 against 0/16) and loses elsewhere, so no single baseline mode
 dominates. The generator ranges were adjusted once, before any method ran, after
 a free-space reachability scan showed the first draft was unreachable.
 
-- **Status.** Closed for the Franka families above; RB-Y1 below.
+Corrections and context from an independent review (original run unchanged):
+
+- **Epsilon sweep, same 124 scenes:** `SCALE` 76; `CERTIFIED_BEND` with
+  `bend_epsilon` 1e-6: 96, 0.05 m: 114, 0.10 m: 115, 0.25 m: 115; `CB` + `MIN_ERROR`
+  fallback: 121. Part of the gain (96 of 124 with a 1 micrometre budget) therefore
+  does not come from large bends; it comes from the search/escape machinery around the
+  stall and from composing with the stall recovery. The quoted 0.25 m is not the knob
+  that matters.
+- **Discarded scenes.** On 60 scenes the independent oracle rejected (goal not proven
+  reachable): `SCALE` 7/60, `CB` 21/60, `CB`+fallback 19/60. The oracle filter is
+  therefore not what produces the CB gain, but the success rate on a mix of reachable
+  and unreachable goals is not an evaluation target either.
+- **Genuinely new families** (slot and wall_gap, 26 scenes added later): `CB` 17/26,
+  `SCALE` 10/26.
+- **Paired result on the fresh set** (section 10): `CB` is never worse than `SCALE` on
+  a scene, but the generator ranges were chosen on the earlier sets, so "held-out" means
+  unseen scene seeds from the same generator, not an unseen distribution.
+- **No hard violations** is stated for the Franka monitor (`margin - 1 mm`, second
+  solver). RB-Y1 scenes do show stall-handler relaxation (section 8).
+
+- **Status.** Franka families above: CB is clearly better than `SCALE` and the
+  fallback. Not an unbiased estimate for new geometry. RB-Y1 below.
 
 ## 5. Scope: position-only, one FrameTask
 
@@ -143,6 +182,10 @@ a free-space reachability scan showed the first draft was unreachable.
   listed target, which left RB-Y1 right-hand-only stalls open (see section 7). The detour is a Cartesian position waypoint path;
   orientation is not bent.
 - Two tasks stalled at the same time are bent one after the other, not jointly.
+- **Budget bookkeeping across tasks.** The bend budget is kept per task and goal. It is
+  no longer reset when the bent task changes, an exhausted task is skipped, and a task whose
+  searches failed twice is demoted, so an exhausted or hopeless hand cannot starve the other
+  one (`test_budget_is_kept_when_the_bent_task_changes`).
 - **Status.** Open. RB-Y1 evaluation (section 8) shows the single-task scope leaves symmetric dual-arm stalls open.
 - **Next.** Choose the stalled task by its own stall history rather than largest error, then extend to a
   joint search over two tasks only if the RB-Y1 evaluation shows single-task
@@ -170,8 +213,8 @@ Aborts do occur when the executed motion deviates from the rolled-out plan:
 
 | Setup | Aborts (CB / CB_tight / CB_async30) | Reasons (CB_tight) |
 |---|---|---|
-| Held-out, per-tick joint disturbance std 2 mrad (`--noise 0.002`) | 2 / 11 / 1 | budget 5, duration 5, epsilon 3 |
-| RB-Y1 (two tasks, whole body), no disturbance | 1 / n.a. / 2 (CB+MINERR_fb: 4) | not recorded |
+| Held-out, per-tick joint disturbance std 2 mrad (`--noise 0.002`) | 2 / 13 / 1 | budget 5, duration 5, epsilon 3 (13 aborts in 11 episodes) |
+| RB-Y1 (two tasks, whole body), no disturbance | 1 / n.a. / 2 (CB+MINERR_fb: 4) | `duration` (shelf_var #0, tick 281; fixed, see below) |
 
 Deterministic abort scene: `python scripts/benchmark_certified_bend_suite.py run
 --scenes <heldout scenes.json> --out out --noise 0.002 --methods CB_tight --idx 35`
@@ -180,8 +223,24 @@ reach the goal (success, min clearance 17.7 mm because the injected noise itself
 pushes the tool into the margin, SCALE has the same dips). At 10 mrad per tick
 everything fails (SCALE 3/124), so that level is not informative.
 
-- **Status.** Abort path exercised and recovers (low_shelf #35 aborts and still
-  succeeds); no evidence yet of a failure caused by an abort. The goal-change
+Review corrections: `CB_tight` had **13 aborts in 11 episodes** (not 11); only 4 of those
+11 aborted episodes still reach the goal, so aborts under disturbance are a
+failure signal and not a harmless recovery. The noise model itself drives the tool into
+the margin (`SCALE` reaches -20.6 mm), so those episodes say little about clearance.
+
+**Noise-free abort on RB-Y1 (certificate vs execution contract; fixed).** shelf_var #0
+committed plan 3 at tick 30 and aborted on `duration` at tick 281 with no disturbance.
+Cause: a rollout was certified at the 150-tick horizon in whatever waypoint phase it was
+in, but execution only counted as finished after the final phase with zero regression,
+and could run to `bend_duration` (2.5 s). Execution now hands back to plain `SCALE` at
+the certified horizon (`certified_time = rollout steps x dt`); it never runs an
+uncertified tail. Same repro after the fix: no abort (commits at tick 30 and 190, 0
+aborts). Test: `test_executed_bend_never_outlasts_the_certified_horizon`. The
+toy board in that test completes in 40 ticks either way, so it is a weak check; the RB-Y1
+repro is the real evidence.
+
+- **Status.** Abort path exercised; under disturbance it is a failure signal (7 of 11
+  aborted episodes fail), and one noise-free abort was a real contract bug, now fixed. The goal-change
   reset is a design limit, not a bug: a bend is defined per goal.
 - **Next.** Optionally keep the bend when the goal moves by less than a fraction of
   epsilon (re-anchor the plan), and test it with a continuously moving goal.
@@ -237,13 +296,23 @@ Reading, critically:
   (26 vs 29 for SCALE + MIN_ERROR fallback). Its gain over SCALE comes only from
   `right_only_shelf`, and the MIN_ERROR fallback solves more of those.
 - `counter_var` is trivial (everything succeeds, CB commits no bend).
-- `shelf_var` and `narrow_shelf` are 0 for every method except CB+fallback (2/15).
-  Both hands are stuck symmetrically 0.3 m short with the hand over the board; the
-  detour must retract toward the torso and re-enter under the board, and a manual
-  three-waypoint dual-hand detour with plain SCALE also reached 0/15. These scenes
-  are probably not start-to-goal connected for a Cartesian tip detour (the oracle
-  only proves the goal pose exists, not a path from the ready pose). Do not read
-  them as evidence for or against CB; a connectivity check is missing.
+- `shelf_var` and `narrow_shelf` are 0 for every method except CB+fallback (2/15 on
+  shelf_var). Both hands are stuck symmetrically 0.3 m short with the hand over the
+  board; the detour must retract toward the torso and re-enter under the board. Direct
+  inspection (`scripts/rby1_shelf_reachability_probe.py`, no planner library, no
+  RRT-Connect; collision margin 28 mm plus CoM, joint-space edges sampled every
+  0.04 rad): goal IK with clearance exists in all 20 scenes (the oracle), the straight
+  joint-space line start-goal is blocked in all 20 (best minimum clearance 13-28 mm), and
+  a path through at most two random via configurations was **found for 6 of 15 shelf_var
+  scenes** and for **0 of 5 narrow_shelf scenes**. A failed probe is not proof of
+  impossibility (it samples 3000 via configurations), so the verdicts are: shelf_var
+  - physically reachable under the 3 cm margin in at least 6/15, status of the other 9
+  inconclusive; narrow_shelf - goal reachable, no start-to-goal path found,
+  inconclusive (gaps 0.28-0.38 m minus 2 x 3 cm margin). The generator is not clearly
+  impossible, so it was not changed; but the oracle proves only that the goal pose exists,
+  not that it is connected to the start. Do not read these families as evidence for or
+  against CB. The 0 for CB there is a real limit of a single-tip Cartesian detour (see
+  below), not an impossible geometry.
 - Bending one task is a limit for symmetric dual-arm stalls: only one hand's
   target is bent per step while the other hand keeps pushing into the board.
 - Composing CB with the MIN_ERROR fallback (the certificate rolls out with the same
@@ -253,24 +322,34 @@ Reading, critically:
   error (kept while off goal); before it bent the first listed task and CB got 0/9 on
   `right_only_shelf` in the first (void) RB-Y1 run.
 
-### Clearance "violations" on RB-Y1 (354-379 ticks, 3 mm under the floor)
+### Clearance dips on RB-Y1 (stall-handler margin relaxation, not CB)
 
 Not a bug in collision handling and not caused by CB. The benchmark enables the
 solver stall handler (`enable_stall_handler(margin)`), which relaxes the collision
-margin of a stalled solver (down to `floor_fraction` of nominal, restoring at
-0.5 % per step). In narrow_shelf #2007 SCALE stalls at tick 46, the handler relaxes
-the margin on the ceiling pairs to 27 mm (the per-pair floor reads 0.027) and the arm
-settles at 27.6 mm. With the stall handler off (`disable_stall_handler()` and
-`stall_recovery = False`) the same scene holds 30.0 mm for all 400 ticks. SCALE_ELASTIC and
-MIN_ERROR do not enter that path, which is why they show 0. The benchmark threshold
-(margin - 2 mm) is stricter than the handler's designed relaxation, so those ticks are
-counted. It is the one scene that produces these ticks; nothing came closer than 27 mm.
-Caveat found while diagnosing: calling `evaluate_min_collision_distance` on the *stepping*
-solver changes later steps in that scene (final error 0.340 instead of 0.336), so the
-benchmarks query a second solver. That side effect is not understood and should be
-looked at separately.
+margin of a stalled solver (down to `floor_fraction` = 0.3 of nominal, restoring at
+0.5 % per step) and stays active regardless of `options.stall_recovery`. It happens in
+**two** scenes of the 71: narrow_shelf #2007 (`SCALE` stalls at tick 46, the margin on the
+ceiling pairs relaxes to 27 mm, the arm settles at 27.6 mm) and #2018 (`SCALE`+fallback
+and `CB`+fallback: 379 ticks each at 27.0-27.2 mm). With `disable_stall_handler()` and
+`stall_recovery = False` #2007 holds 30.0 mm for all 400 ticks. `SCALE_ELASTIC` and
+`MIN_ERROR` do not enter that path. This is designed relaxation, so the unified benchmark
+reports it as its own metric (ticks with `stall_handler_is_relaxed()` and ticks more
+than 0.2 mm below nominal) and keeps the hard-violation counter (`< margin - 1 mm`)
+for everything else (section 10).
+
+`evaluate_min_collision_distance` on the *stepping* solver used to change later steps.
+Cause found: it (and the rollouts) overwrote the solver's `GeometryData` (distance
+requests/results and placements) that the bend snapshot did not capture. The snapshot now
+saves and restores them; a `CB` run with a budget too small to commit anything is now
+bit-identical to `SCALE` on the three scenes re-checked (2011, 35, 4006; scene 2011
+diverged at tick 174 before). A residual
+1e-15 (1 ulp) divergence remains when the *user* calls `evaluate_min_collision_distance`
+on the stepping solver every tick on that scene; it is not a bend effect. Benchmarks still
+query a second solver.
 
 ### RB-Y1 latency
+
+(Superseded by the fresh frozen run in section 10: p99 12.98 ms for `CB` RT against 13.75 ms for `SCALE`, 10 s episodes; the numbers below are the earlier 71-scene runs.)
 
 - The 13-23 s maxima of CB in the table are the sequential search tick: 15 plans x
   150 rollout steps x about 4 ms per RB-Y1 step is about 9 s (median spike 8.6 s over 51
@@ -286,6 +365,115 @@ looked at separately.
   35 commits). With 10 s episodes on 5 `right_only_shelf` scenes that CB solves
   synchronously, CB_rt succeeded on 5/5 (time to goal 6.2-9.5 s versus 3.0-3.9 s,
   max tick 10-56 ms). The RB-Y1 time-to-goal cost of the async search is therefore 2-3x.
+
+## 9. Per-call options and the fallback flag (sticky state)
+
+Library semantics predate this feature: `primary_solve_mode = SCALE` means "leave the
+task's own mode alone". A `CERTIFIED_BEND` call used to write its mode and budget into the
+task permanently, so a later call asking for `SCALE` still bent (review repro: 40 bent
+steps, 0.34 m off the goal). Per-call bend options are now restored when the call returns
+(RAII), so a `CB` call followed by `SCALE` calls equals plain `SCALE` with zero bends
+(`test_per_call_bend_option_does_not_stick_to_later_scale_calls`, native
+`PerCallBendOptionDoesNotStick`). An explicit `task.solve_mode = CERTIFIED_BEND` set on the
+task itself is not touched.
+
+- **Still sticky (pre-existing, not changed):** `primary_allow_min_error_fallback` writes
+  the task's fallback flag and keeps it. Use it consistently per task or set it on the task.
+- **Status.** Fixed for the bend options; fallback stickiness documented.
+
+## 10. Fresh frozen held-out run, real-time configuration
+
+Protocol (frozen in `scripts/certified_bend_frozen_v2.json`, committed before any fresh
+scene was generated; script `scripts/benchmark_certified_bend_rt.py`): every method runs
+serially in one process, paced at 100 Hz, with the actual threaded configuration (7 worker
+threads, 30-tick commit delay, non-blocking commit). Latency is the wall time of
+`solve_position_step`. A violation is a second solver's `evaluate_min_collision_distance`
+below margin - 1 mm, identical for both robots; ticks more than 0.2 mm under the margin
+and stall-handler relaxation ticks are separate columns.
+
+**Fresh Franka set** (seed base 7000, generator unchanged, same oracle; 200 generated,
+61 kept: box_goal 29, yawed_wall 19, slot 7, wall_gap 5, low_shelf 1; 600 ticks):
+
+| Method | Success | Latency ms p50 / p99 / max | Ticks > 10 ms | Violation / below-nominal / relaxed ticks | Bends / aborts |
+|---|---|---|---|---|---|
+| `SCALE` | 43/61 (70%) | 0.36 / 1.88 / 29.4 | 1 of 36600 | 0 / 0 / 0 | 0 / 0 |
+| `SCALE` + fallback | 48/61 (79%) | 0.35 / 2.91 / 57.3 | 3 | 0 / 0 / 0 | 0 / 0 |
+| `CB` (RT) | 58/61 (95%) | 0.34 / 1.57 / 40.4 | 2 | 0 / 0 / 0 | 20 / 0 |
+| `CB` + fallback (RT) | 58/61 (95%) | 0.33 / 2.03 / 59.2 | 1 | 0 / 0 / 0 | 16 / 0 |
+| `CB` + fallback, epsilon 0.05 (RT) | 56/61 (92%) | 0.33 / 1.96 / 26.7 | 1 | 0 / 0 / 0 | 18 / 1 |
+
+Paired by scene, `CB` (RT) beats `SCALE` on 15 scenes and loses on 0, and beats `SCALE` +
+fallback on 10 and loses on 0. `CB` and `CB` + fallback are tied here (the 121 versus 115
+fallback gain on the first held-out set did not reappear). Unpaced reference (pool, same
+scenes): `MIN_ERROR` 30/61, `SCALE_ELASTIC` 27/61, `SCALE` + band 43/61, sequential `CB`
+58/61 (max tick 1771 ms, the inline search), `CB_async30` 58/61. Latency outliers of
+10-60 ms occur for plain `SCALE` too (shared machine), so they are not attributable to
+the bend. low_shelf has n = 1, so family-level claims are not supported. "Fresh" means unseen seeds
+of the same generator, not a new distribution.
+
+**1 mm goal nudge** (goal moved 1 mm, 3 ticks after a search launched, RT config):
+Franka 20 of 61 episodes launched a search: nudge-tick latency median 0.67 ms, max
+1.07 ms, episode max 4.96 ms (before the fix: 258-302 ms). RB-Y1 15 of 20: nudge tick max 3.32 ms,
+episode max 39 ms (the slow base step, not the bend).
+
+**RB-Y1** (71 scenes from the earlier set, so not held out; 1000 ticks = 10 s, same RT
+config, paced):
+
+| Method | Success | Latency ms p50 / p99 / max | Ticks > 10 ms | Violation ticks (episodes) | Bends / aborts |
+|---|---|---|---|---|---|
+| `SCALE` | 20/71 | 2.33 / 13.75 / 55.8 | 1.63% | 1916 (2) | 0 / 0 |
+| `SCALE` + fallback | 34/71 | 3.97 / 15.56 / 64.4 | 10.5% | 982 (1) | 0 / 0 |
+| `CB` (RT) | 32/71 | 2.07 / 12.98 / 70.4 | 2.76% | 1916 (2) | 70 / 0 |
+| `CB` + fallback (RT) | 45/71 | 3.35 / 16.12 / **1422.7** | 10.5% | 1219 (2) | 50 / 0 |
+| `CB` + fallback, epsilon 0.05 | 45/71 | 3.33 / 17.09 / 105.3 | 8.7% | 1319 (2) | 51 / 2 |
+
+By family (`SCALE` / `SCALE`+fb / `CB` / `CB`+fb): counter_var 20/20/20/20 of 20;
+right_only_shelf 0/14/12/24 of 31; shelf_var 0/0/0/1 of 15; narrow_shelf 0 of 5 for all.
+`CB` + fallback beats `SCALE` + fallback on 11 scenes, loses on 0; plain `CB` beats
+`SCALE` on 12 and loses on 0, but against `SCALE` + fallback it is 8 wins and 10 losses:
+without the fallback `CB` is no better than the fallback alone on RB-Y1. The
+fallback `MIN_ERROR` path is slow on this robot: 10% of ticks exceed 10 ms for the
+fallback methods with or without the bend, and the base `SCALE` p99 already exceeds
+10 ms (13.75 ms), so the 10 ms target is not met on RB-Y1 and that is not caused by CB.
+Median time to goal of the successful `CB` + fallback episodes is 2.6 s against 0.7-0.8 s
+(counter_var succeeds immediately for every method).
+
+**Clearance and relaxation on RB-Y1.** The violation ticks come from three scenes:
+narrow_shelf #2007 and #2018 (958-984 ticks, 27.0-28.7 mm) and, in one RT run only (not in the paced rerun), right_only_shelf #4043; all are stall-handler margin relaxation (the handler's
+current margin sits at 27 mm; re-running these episodes with the corrected relaxation
+metric gives 960/984 relaxed ticks against 958/982 violation ticks). **Caveat:**
+`stall_handler_is_relaxed()` returned false while `stall_handler_current_min_distance()` read
+0.027, so the first run's relaxation column (1-2 ticks) is wrong; the benchmark now reads the
+current margin. Why the bool disagrees with the margin was not investigated (pre-existing
+stall-handler code). **One violation is not explained by relaxation:** `CB` + fallback at
+epsilon 0.05 on shelf_var #5 finishes at 28.7 mm (336 ticks, 1.3 mm under the margin, relaxation 0)
+in 2 of 6 paced reruns (the runs that succeed); the epsilon 0.25 preset and
+`SCALE` + fallback did not show it. The oracle itself accepts goals down to margin - 2 mm, which
+may be involved. Treat it as an open question.
+
+**Not resolved.** One 1423 ms tick occurred once in 71 000 `CB` + fallback RB-Y1 ticks
+(shelf_var #43, tick 748, no bend commit or abort at that tick). It did not reproduce in
+5 reruns of that scene (max 39 ms). No code path on the control thread waits for rollouts in
+this configuration (the only wait is in the destructor), so the cause is unknown, possibly
+scheduler or memory pressure on the shared box. It needs a longer soak before a real-time claim.
+
+Frozen claims, checked: (1) `CB` + fallback beats `SCALE` and `SCALE` + fallback on the fresh
+Franka set: yes (58 vs 43 and 48). (2) no more hard violations than `SCALE`: Franka yes (0 = 0);
+RB-Y1 no, shelf_var #5 above. (3) tick latency near `SCALE` and nudge tick < 10 ms: Franka
+yes; RB-Y1 nudge yes (3.3 ms), tick latency not (base step), plus the unexplained outlier.
+
+
+## 11. Open items before this is more than experimental
+
+- Dual-arm whole-body stalls: only a single task is bent; `shelf_var` and `narrow_shelf`
+  stay near 0 (probe: reachable in at least 6/15 shelf_var, no path found for narrow_shelf).
+- One unexplained 1.4 s tick in the RT RB-Y1 run; `stall_handler_is_relaxed()` disagrees with
+  the handler's margin; one non-relaxation 1.3 mm clearance dip (shelf_var #5, epsilon 0.05).
+- `primary_allow_min_error_fallback` is sticky on the task.
+- RB-Y1 results are on scenes used earlier for design diagnosis; no fresh RB-Y1 set exists.
+- Franka fresh set has 61 scenes (low_shelf 1); the new-family evidence is 26 scenes.
+- Latency is measured on a shared machine, not guaranteed; RB-Y1 misses 10 ms for `SCALE` alone.
+- Bends commit 0.3 s plus search time late; goal changes cancel the search and reset the budget.
 
 ## Future directions: a precomputed world model
 
