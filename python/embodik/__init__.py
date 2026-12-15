@@ -46,6 +46,9 @@ except ImportError as e:
 # Stall detection & recovery helper
 from .stall_handler import StallHandler
 
+# Experimental waypoint escalation on top of CERTIFIED_BEND (opt-in, pure Python)
+from .certified_bend_escalation import WaypointEscalation, WaypointEscalationConfig
+
 # Export transform helpers (Rotation/SO3 - native, no SciPy)
 from .transforms import SO3, Rotation
 
@@ -241,6 +244,8 @@ __all__ = [
     "Rotation",
     "SO3",
     "StallHandler",
+    "WaypointEscalation",
+    "WaypointEscalationConfig",
     # Visualization (optional)
     "EmbodikVisualizer",
     "InteractiveVisualizer",

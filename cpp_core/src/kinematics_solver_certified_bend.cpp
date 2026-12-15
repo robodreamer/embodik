@@ -26,6 +26,8 @@
 #include <limits>
 
 #include <pinocchio/algorithm/frames.hpp>
+#include <pinocchio/algorithm/geometry.hpp>
+#include <pinocchio/algorithm/jacobian.hpp>
 #include <pinocchio/algorithm/joint-configuration.hpp>
 #include <pinocchio/algorithm/kinematics.hpp>
 
@@ -281,6 +283,69 @@ std::size_t KinematicsSolver::certified_bend_worker_count() const {
   return certified_bend_workers_.size();
 }
 
+void KinematicsSolver::configure_certified_bend_recurrence(bool enable, int k,
+                                                           double window,
+                                                           int sample_every,
+                                                           double engage_margin) {
+  auto &c = certified_bend_config_;
+  c.recurrence = enable;
+  c.recurrence_k = std::max(1, k);
+  c.recurrence_window = std::isfinite(window) && window > 0.0 ? window : 0.5;
+  c.recurrence_sample_every = std::max(1, sample_every);
+  c.recurrence_engage_margin =
+      std::isfinite(engage_margin) ? std::max(0.0, engage_margin) : 0.02;
+  if (certified_bend_state_) {
+    certified_bend_state_->detector.reset(); // re-created with the new parameters
+  }
+}
+
+bool KinematicsSolver::certified_bend_recurrence_fired() const {
+  return certified_bend_state_ && certified_bend_state_->detector &&
+         certified_bend_state_->detector->fired().has_value();
+}
+
+int KinematicsSolver::certified_bend_recurrence_count() const {
+  return certified_bend_state_ && certified_bend_state_->detector
+             ? certified_bend_state_->detector->count()
+             : 0;
+}
+
+void KinematicsSolver::configure_certified_bend_all_rejected_alarm(
+    bool enable, double horizon, int max_tested, double window,
+    int min_windows, double tail, int sample_every, double engage_margin) {
+  auto &c = certified_bend_config_;
+  const auto positive = [](double v, double fallback) {
+    return std::isfinite(v) && v > 0.0 ? v : fallback;
+  };
+  c.alarm = enable;
+  c.alarm_horizon = positive(horizon, 1.0);
+  c.alarm_max_tested = std::max(1, max_tested);
+  c.alarm_window = positive(window, 0.5);
+  c.alarm_min_windows = std::max(1, min_windows);
+  c.alarm_tail = positive(tail, 2.0);
+  c.alarm_sample_every = std::max(1, sample_every);
+  c.alarm_engage_margin =
+      std::isfinite(engage_margin) ? std::max(0.0, engage_margin) : 0.02;
+}
+
+int KinematicsSolver::certified_bend_alarm_count() const {
+  return certified_bend_state_ ? certified_bend_state_->alarm_count : 0;
+}
+
+void KinematicsSolver::interrupt_certified_bend() {
+  if (!certified_bend_state_) {
+    return;
+  }
+  CertifiedBendState &st = *certified_bend_state_;
+  st.pending.reset(); // cancels without waiting
+  st.active = false;
+  st.last_delta = 0.0;
+  st.recent_errors.clear();
+  st.search_cooldown = static_cast<int>(kStallWindow);
+  st.attempt_tick = -1;
+  st.pending_launch_tick = -1;
+}
+
 // ---------------------------------------------------------------------------
 // Public solve_position_step() wrappers
 // ---------------------------------------------------------------------------
@@ -509,7 +574,7 @@ KinematicsSolver::certified_bend_candidates(const Eigen::Vector3d &position,
                                             double anchor,
                                             double epsilon) const {
   std::vector<CertifiedBendPlan> plans;
-  plans.push_back({{goal}}); // direct continuation (no bend)
+  plans.push_back({{goal}, certified_bend::CandidateFamily::kDirect}); // direct continuation (no bend)
 
   std::vector<Eigen::Vector3d> directions;
   const Eigen::Vector3d away = position - goal;
@@ -549,6 +614,276 @@ KinematicsSolver::certified_bend_candidates(const Eigen::Vector3d &position,
     plans.push_back({{w1, goal + kAmplitudeMargin * radius * d, goal}});
   }
   return plans;
+}
+
+std::pair<long, double>
+KinematicsSolver::certified_bend_closest_pair(const Eigen::VectorXd &q) {
+  const double inf = std::numeric_limits<double>::infinity();
+#ifdef PINOCCHIO_WITH_HPP_FCL
+  const auto &model = robot_->model();
+  const RobotModel &robot = *robot_;
+  const auto *geometry = robot.collision_model();
+  const auto *shared = robot.collision_data();
+  if (!robot_->has_collision_geometry() || geometry == nullptr ||
+      shared == nullptr || q.size() != model.nq || !q.allFinite()) {
+    return {-1, inf};
+  }
+  if (!certified_bend_fk_data_) {
+    certified_bend_fk_data_ = std::make_unique<pinocchio::Data>(model);
+  }
+  if (!certified_bend_geometry_data_ ||
+      certified_bend_geometry_data_->distanceResults.size() !=
+          geometry->collisionPairs.size()) {
+    certified_bend_geometry_data_ = std::make_unique<pinocchio::GeometryData>(*geometry);
+    for (auto &request : certified_bend_geometry_data_->distanceRequests) {
+      request.enable_nearest_points = true;
+    }
+  }
+  auto &gdata = *certified_bend_geometry_data_;
+  pinocchio::forwardKinematics(model, *certified_bend_fk_data_, q);
+  pinocchio::updateGeometryPlacements(model, *certified_bend_fk_data_, *geometry, gdata);
+  long best = -1;
+  double best_distance = inf;
+  for (std::size_t idx = 0; idx < geometry->collisionPairs.size(); ++idx) {
+    if (!shared->activeCollisionPairs.empty() && !shared->activeCollisionPairs[idx]) {
+      continue;
+    }
+    pinocchio::computeDistance(*geometry, gdata, idx);
+    const double d = gdata.distanceResults[idx].min_distance;
+    if (std::isfinite(d) && d < best_distance) {
+      best_distance = d;
+      best = static_cast<long>(idx);
+    }
+  }
+  return {best, best_distance};
+#else
+  (void)q;
+  return {-1, inf};
+#endif
+}
+
+certified_bend::ContactAnalysis KinematicsSolver::certified_bend_contact_analysis(
+    const Eigen::VectorXd &q, const std::string &frame, const Eigen::Vector3d &goal,
+    double near) {
+  constexpr std::size_t kMaxContactPairs = 10; // PoC cap on near-active pairs
+  constexpr double kLimitTolerance = 0.03;     // rad (m) to a position limit
+  certified_bend::ContactAnalysis out;
+  const auto &model = robot_->model();
+  if (q.size() != model.nq || !q.allFinite() || !model.existFrame(frame)) {
+    return out;
+  }
+  if (!certified_bend_fk_data_) {
+    certified_bend_fk_data_ = std::make_unique<pinocchio::Data>(model);
+  }
+  auto &data = *certified_bend_fk_data_;
+  const auto frame_id = model.getFrameId(frame);
+  pinocchio::computeJointJacobians(model, data, q); // includes forward kinematics
+  pinocchio::updateFramePlacements(model, data);
+  Eigen::Matrix<double, 6, Eigen::Dynamic> frame_jacobian(6, model.nv);
+  frame_jacobian.setZero();
+  pinocchio::getFrameJacobian(model, data, frame_id, pinocchio::LOCAL_WORLD_ALIGNED,
+                              frame_jacobian);
+  out.frame_jacobian = frame_jacobian.topRows<3>();
+  const Eigen::Vector3d p = data.oMf[frame_id].translation();
+  const Eigen::Vector3d ug = (goal - p) / std::max((goal - p).norm(), 1e-9);
+  out.contact_normal = -ug;
+
+  // Joints that move the bent frame (its kinematic chain).
+  const auto parent = model.frames[frame_id].parentJoint;
+  std::vector<char> on_chain(static_cast<std::size_t>(model.njoints), 0);
+  std::vector<char> chain_column(static_cast<std::size_t>(model.nv), 0);
+  for (const auto j : model.supports[parent]) {
+    if (j == 0) {
+      continue;
+    }
+    on_chain[j] = 1;
+    for (int k = 0; k < model.joints[j].nv(); ++k) {
+      chain_column[static_cast<std::size_t>(model.joints[j].idx_v() + k)] = 1;
+    }
+  }
+
+  struct Row {
+    Eigen::VectorXd row;
+    double distance;
+  };
+  std::vector<Row> rows;
+#ifdef PINOCCHIO_WITH_HPP_FCL
+  const RobotModel &robot = *robot_;
+  const auto *geometry = robot.collision_model();
+  const auto *shared = robot.collision_data();
+  const double min_distance = get_collision_min_distance();
+  if (robot_->has_collision_geometry() && geometry != nullptr && shared != nullptr) {
+    if (!certified_bend_geometry_data_ ||
+        certified_bend_geometry_data_->distanceResults.size() !=
+            geometry->collisionPairs.size()) {
+      certified_bend_geometry_data_ = std::make_unique<pinocchio::GeometryData>(*geometry);
+      for (auto &request : certified_bend_geometry_data_->distanceRequests) {
+        request.enable_nearest_points = true;
+      }
+    }
+    auto &gdata = *certified_bend_geometry_data_;
+    pinocchio::updateGeometryPlacements(model, data, *geometry, gdata);
+    const auto point_jacobian = [&](pinocchio::JointIndex joint,
+                                    const Eigen::Vector3d &point) {
+      Eigen::MatrixXd J = Eigen::MatrixXd::Zero(3, model.nv);
+      if (joint == 0) {
+        return J;
+      }
+      Eigen::Matrix<double, 6, Eigen::Dynamic> jj(6, model.nv);
+      jj.setZero();
+      pinocchio::getJointJacobian(model, data, joint, pinocchio::LOCAL_WORLD_ALIGNED, jj);
+      const Eigen::Vector3d offset = point - data.oMi[joint].translation();
+      J = jj.topRows<3>();
+      for (Eigen::Index c = 0; c < model.nv; ++c) {
+        J.col(c) += jj.bottomRows<3>().col(c).cross(offset);
+      }
+      return J;
+    };
+    double best_contact = std::numeric_limits<double>::infinity();
+    for (std::size_t idx = 0; idx < geometry->collisionPairs.size(); ++idx) {
+      if (!shared->activeCollisionPairs.empty() && !shared->activeCollisionPairs[idx]) {
+        continue;
+      }
+      pinocchio::computeDistance(*geometry, gdata, idx);
+      const auto &res = gdata.distanceResults[idx];
+      const double d = res.min_distance;
+      if (!std::isfinite(d)) {
+        continue;
+      }
+      const auto &pair = geometry->collisionPairs[idx];
+      const auto ja = geometry->geometryObjects[pair.first].parentJoint;
+      const auto jb = geometry->geometryObjects[pair.second].parentJoint;
+      const bool a_chain = on_chain[ja] != 0;
+      const bool b_chain = on_chain[jb] != 0;
+      if (!a_chain && !b_chain) {
+        continue;
+      }
+      const Eigen::Vector3d pa = res.nearest_points[0].cast<double>();
+      const Eigen::Vector3d pb = res.nearest_points[1].cast<double>();
+      Eigen::Vector3d n_ab = pa - pb; // increases the distance when pa moves along it
+      if (n_ab.norm() < 1e-9) {
+        n_ab = -res.normal.cast<double>();
+      }
+      if (!n_ab.allFinite() || n_ab.norm() < 1e-9) {
+        continue;
+      }
+      n_ab.normalize();
+      if (a_chain != b_chain && d < best_contact) {
+        best_contact = d;
+        out.contact_normal = a_chain ? n_ab : Eigen::Vector3d(-n_ab);
+        out.has_contact = true;
+      }
+      if (min_distance < 0.0 || !(d < min_distance + near)) {
+        continue;
+      }
+      Eigen::VectorXd row =
+          (n_ab.transpose() * (point_jacobian(ja, pa) - point_jacobian(jb, pb))).transpose();
+      double chain_norm = 0.0;
+      for (Eigen::Index c = 0; c < row.size(); ++c) {
+        if (chain_column[static_cast<std::size_t>(c)]) {
+          chain_norm += row[c] * row[c];
+        }
+      }
+      if (std::sqrt(chain_norm) < 1e-6 || row.norm() < 1e-9) {
+        continue;
+      }
+      rows.push_back({row / row.norm(), d});
+    }
+  }
+#else
+  (void)near;
+#endif
+  std::stable_sort(rows.begin(), rows.end(),
+                   [](const Row &a, const Row &b) { return a.distance < b.distance; });
+  if (rows.size() > kMaxContactPairs) {
+    rows.resize(kMaxContactPairs);
+  }
+  int keys = static_cast<int>(rows.size());
+  std::vector<Eigen::VectorXd> limit_rows;
+  for (pinocchio::JointIndex j = 1; j < static_cast<pinocchio::JointIndex>(model.njoints); ++j) {
+    if (!on_chain[j] || model.joints[j].nq() != 1 || model.joints[j].nv() != 1) {
+      continue;
+    }
+    const int iq = model.joints[j].idx_q();
+    const int iv = model.joints[j].idx_v();
+    const double lo = model.lowerPositionLimit[iq];
+    const double hi = model.upperPositionLimit[iq];
+    bool limited = false;
+    if (std::isfinite(lo) && q[iq] - lo < kLimitTolerance) {
+      Eigen::VectorXd e = Eigen::VectorXd::Zero(model.nv);
+      e[iv] = 1.0;
+      limit_rows.push_back(e);
+      limited = true;
+    }
+    if (std::isfinite(hi) && hi - q[iq] < kLimitTolerance) {
+      Eigen::VectorXd e = Eigen::VectorXd::Zero(model.nv);
+      e[iv] = -1.0;
+      limit_rows.push_back(e);
+      limited = true;
+    }
+    keys += limited ? 1 : 0;
+  }
+  out.rows.resize(static_cast<Eigen::Index>(rows.size() + limit_rows.size()), model.nv);
+  Eigen::Index r = 0;
+  for (const auto &row : rows) {
+    out.rows.row(r++) = row.row.transpose();
+  }
+  for (const auto &row : limit_rows) {
+    out.rows.row(r++) = row.transpose();
+  }
+  out.distinct_keys = keys;
+  return out;
+}
+
+std::vector<KinematicsSolver::CertifiedBendPlan>
+KinematicsSolver::certified_bend_portfolio_candidates(
+    const Eigen::VectorXd &q, const std::string &frame,
+    const Eigen::Vector3d &position, const Eigen::Vector3d &goal, double anchor,
+    double epsilon, bool *cone_used) {
+  const auto contacts = certified_bend_contact_analysis(
+      q, frame, goal, certified_bend_config_.portfolio_near);
+  certified_bend::PortfolioInfo info;
+  const auto generated = certified_bend::portfolio_plans(position, goal, anchor,
+                                                         epsilon, contacts, &info);
+  std::vector<CertifiedBendPlan> plans;
+  plans.reserve(generated.size());
+  for (const auto &g : generated) {
+    plans.push_back({g.waypoints, g.family});
+  }
+  if (cone_used != nullptr) {
+    *cone_used = info.cone_used;
+  }
+  return plans;
+}
+
+bool KinematicsSolver::certified_bend_handback_rejected(
+    Eigen::VectorXd q, const CertifiedBendRolloutSpec &spec,
+    const CertifiedBendStepFn &step) {
+  certified_bend::HandbackWindows windows(spec.alarm_rule);
+  const int every = std::max(1, spec.alarm_rule.sample_every);
+  const int tail = std::max(spec.alarm_rule.tail_ticks, spec.alarm_rule.horizon_ticks);
+  for (int t = 0; t <= tail; ++t) {
+    if (spec.cancel && spec.cancel->load(std::memory_order_relaxed)) {
+      return false;
+    }
+    if (t > 0) {
+      PositionIKResult r = step(*this, q, spec.goal_pose, spec.options);
+      if (r.status == SolverStatus::kInvalidInput || r.q_solution.size() != q.size()) {
+        break;
+      }
+      q = r.q_solution;
+    }
+    if (t % every == 0) {
+      const auto [code, distance] = certified_bend_closest_pair(q);
+      windows.observe(t, code >= 0 && code == spec.alarm_stall_row &&
+                             distance < spec.alarm_engage_distance);
+    }
+    if ((certified_bend_frame_position(spec.frame, q) - spec.goal).norm() < kGoalTolerance) {
+      windows.goal_reached();
+      break;
+    }
+  }
+  return windows.rejected();
 }
 
 // Everything the rollout threads read or write. Threads hold a shared_ptr to
@@ -666,6 +1001,13 @@ KinematicsSolver::run_certified_bend_rollout(
     while (integral < seen && !spec.prune_bound->compare_exchange_weak(
                                   seen, integral, std::memory_order_relaxed)) {
     }
+  }
+  // LOG-ONLY all-rejected alarm: the hand-back tail runs after the certified
+  // part and never changes the outcome used for the selection.
+  if (spec.alarm && plan.waypoints.size() > 1 &&
+      error_band(error) < error_band(spec.anchor)) {
+    outcome.alarm_evaluated = true;
+    outcome.alarm_rejected = certified_bend_handback_rejected(q, spec, step);
   }
   return outcome;
 }
@@ -858,6 +1200,8 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
     }
   }
   CertifiedBendState &st = *certified_bend_state_;
+  const long tick_idx = st.ticks;
+  std::vector<long> attempts_now; // bend attempts that ended on this step
 
   const auto pose_at = [&](const Eigen::Vector3d &waypoint) {
     Eigen::Matrix4d pose = goal_pose;
@@ -879,6 +1223,10 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
   bool certificate_ok = false;
   std::string abort_reason;
   double search_ms = 0.0;
+  std::string selected_family;
+  bool cone_used_now = false;
+  bool alarm_raised = false;
+  int alarm_tested = 0;
   const auto elapsed_ms = [](std::chrono::steady_clock::time_point since) {
     return std::chrono::duration<double, std::milli>(
                std::chrono::steady_clock::now() - since)
@@ -889,7 +1237,8 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
   // holds it until it completes or the monitor aborts it.
   const auto commit_best = [&](CertifiedBendPending &pending, double anchor,
                                const std::vector<CertifiedBendRolloutOutcome>
-                                   &outcomes) {
+                                   &outcomes,
+                               long launch_tick, bool cone_used) {
     const CertifiedBendSearch &search = *pending.search;
     struct Score {
       bool certified = false;
@@ -931,6 +1280,7 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
       rollout_steps += outcome.steps;
     }
     selected_plan = best ? static_cast<int>(best_index) : -1;
+    cone_used_now = cone_used;
     if (best && best->certified && best_index != 0) {
       certificate_ok = true;
       st.failed_searches = 0;
@@ -944,8 +1294,52 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
           static_cast<double>(outcomes[best_index].steps) * search.spec.tick;
       st.phase = 0;
       st.phase_steps = 0;
+      st.attempt_tick = launch_tick;
+      selected_family =
+          certified_bend::candidate_family_name(search.plans[best_index].family);
+      if (certified_bend_config_.alarm) {
+        // LOG-ONLY: hand-back test of the certified candidates in rank order
+        // (the committed plan first); the alarm is raised when none passes.
+        std::vector<std::size_t> eligible;
+        std::vector<Score> scores(outcomes.size());
+        for (std::size_t i = 1; i < outcomes.size(); ++i) {
+          if (!outcomes[i].feasible || !outcomes[i].alarm_evaluated) {
+            continue;
+          }
+          Score s;
+          s.band = error_band(outcomes[i].final_error);
+          s.certified = s.band < error_band(anchor);
+          s.integral = outcomes[i].integral;
+          s.steps = outcomes[i].steps;
+          if (!s.certified) {
+            continue;
+          }
+          scores[i] = s;
+          eligible.push_back(i);
+        }
+        std::stable_sort(eligible.begin(), eligible.end(),
+                         [&](std::size_t a, std::size_t b) {
+                           return better(scores[a], scores[b]);
+                         });
+        bool admitted = false;
+        const std::size_t limit = std::min<std::size_t>(
+            eligible.size(),
+            static_cast<std::size_t>(std::max(1, certified_bend_config_.alarm_max_tested)));
+        for (std::size_t k = 0; k < limit; ++k) {
+          ++alarm_tested;
+          if (!outcomes[eligible[k]].alarm_rejected) {
+            admitted = true;
+            break;
+          }
+        }
+        alarm_raised = alarm_tested > 0 && !admitted;
+        if (alarm_raised) {
+          ++st.alarm_count;
+        }
+      }
     } else {
       ++st.failed_searches;
+      attempts_now.push_back(launch_tick);
     }
   };
 
@@ -980,16 +1374,19 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
       if (st.phase + 1 >= st.plan.waypoints.size() && delta == 0.0) {
         st.active = false; // back on the goal and below the anchor
         st.recent_errors.clear();
+        attempts_now.push_back(st.attempt_tick);
       } else if (st.elapsed + 1e-12 >= st.certified_time) {
         // The rollout that certified this plan ended here, below the anchor's
         // error band. Hand back to SCALE rather than run an uncertified tail.
         st.active = false;
         st.recent_errors.clear();
+        attempts_now.push_back(st.attempt_tick);
       }
     } else {
       restore_certified_bend_snapshot(*snapshot);
       result = step_here(current_q, goal_pose);
       st.active = false;
+      attempts_now.push_back(st.attempt_tick);
       st.last_delta = 0.0;
       st.recent_errors.clear();
       st.search_cooldown = static_cast<int>(kStallWindow);
@@ -1030,8 +1427,10 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
                  kStaleJointTolerance);
         if (stale) {
           ++st.failed_searches;
+          attempts_now.push_back(st.pending_launch_tick);
         } else {
-          commit_best(*pending, st.pending_anchor, pending->search->outcomes);
+          commit_best(*pending, st.pending_anchor, pending->search->outcomes,
+                      st.pending_launch_tick, st.pending_cone_used);
         }
         search_ms += elapsed_ms(t0);
       }
@@ -1051,8 +1450,13 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
         const double anchor = error;
         const Eigen::VectorXd q0 = result.q_solution;
         const Eigen::Vector3d position = certified_bend_frame_position(frame, q0);
-        auto plans = certified_bend_candidates(position, goal, anchor,
-                                               budget.epsilon);
+        bool cone_used = false;
+        auto plans =
+            certified_bend_config_.candidate_set == CertifiedBendCandidateSet::kPortfolio
+                ? certified_bend_portfolio_candidates(q0, frame, position, goal,
+                                                      anchor, budget.epsilon,
+                                                      &cone_used)
+                : certified_bend_candidates(position, goal, anchor, budget.epsilon);
         if (certified_bend_config_.max_candidates > 0 &&
             plans.size() >
                 static_cast<std::size_t>(certified_bend_config_.max_candidates)) {
@@ -1082,6 +1486,22 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
         spec.options.stall_recovery =
             options.stall_recovery && certified_bend_config_.rollout_stall_recovery;
 
+        if (certified_bend_config_.alarm) {
+          const auto &c = certified_bend_config_;
+          const auto ticks_of = [&](double seconds) {
+            return std::max(1, static_cast<int>(std::lround(seconds / spec.tick)));
+          };
+          spec.alarm = true;
+          spec.alarm_rule.horizon_ticks = ticks_of(c.alarm_horizon);
+          spec.alarm_rule.window_ticks = ticks_of(c.alarm_window);
+          spec.alarm_rule.min_windows = std::max(1, c.alarm_min_windows);
+          spec.alarm_rule.sample_every = std::max(1, c.alarm_sample_every);
+          spec.alarm_rule.tail_ticks =
+              std::max(spec.alarm_rule.horizon_ticks, ticks_of(c.alarm_tail));
+          spec.alarm_stall_row = certified_bend_closest_pair(q0).first;
+          const double md = get_collision_min_distance();
+          spec.alarm_engage_distance = (md >= 0.0 ? md : 0.0) + c.alarm_engage_margin;
+        }
         auto pending = start_certified_bend_search(
             std::move(plans), q0, position, std::move(spec), step);
         const bool async = !certified_bend_workers_.empty() &&
@@ -1089,14 +1509,53 @@ PositionIKResult KinematicsSolver::solve_position_step_certified_bend(
         if (async) {
           st.pending = pending;
           st.pending_anchor = anchor;
+          st.pending_launch_tick = tick_idx;
+          st.pending_cone_used = cone_used;
         } else {
           finish_certified_bend_search(*pending);
-          commit_best(*pending, anchor, pending->search->outcomes);
+          commit_best(*pending, anchor, pending->search->outcomes, tick_idx,
+                      cone_used);
         }
         search_ms += elapsed_ms(t0);
       }
     }
   }
+
+  if (certified_bend_config_.recurrence) {
+    // Observation only: sample the engaged row of the post-step state and
+    // register the attempts that ended on this step (PoC v2e semantics).
+    const auto &c = certified_bend_config_;
+    if (!st.detector) {
+      const int window_ticks =
+          std::max(1, static_cast<int>(std::lround(c.recurrence_window / tick)));
+      st.detector.emplace(window_ticks, c.recurrence_k);
+      st.detector_offset = tick_idx;
+    }
+    const long idx = tick_idx - st.detector_offset;
+    long code = -2;
+    if (idx % std::max(1, c.recurrence_sample_every) == 0) {
+      const auto [pair, distance] = certified_bend_closest_pair(result.q_solution);
+      const double md = get_collision_min_distance();
+      code = (pair >= 0 && md >= 0.0 && distance < md + c.recurrence_engage_margin)
+                 ? pair
+                 : -1;
+    }
+    st.detector->sample(idx, code);
+    for (const long attempt : attempts_now) {
+      if (attempt >= 0) {
+        st.detector->register_attempt(std::max(0L, attempt - st.detector_offset), idx);
+      }
+    }
+    result.certified_bend_recurrence_count = st.detector->count();
+    result.certified_bend_recurrence_fired = st.detector->fired().has_value();
+  } else {
+    st.detector.reset();
+  }
+  ++st.ticks;
+  result.certified_bend_selected_family = selected_family;
+  result.certified_bend_cone_used = cone_used_now;
+  result.certified_bend_all_rejected_alarm = alarm_raised;
+  result.certified_bend_alarm_tested = alarm_tested;
 
   certified_bend_task_budgets_[task_name] = {goal, st.budget_used};
   result.certified_bend_enabled = true;
