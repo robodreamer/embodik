@@ -18,7 +18,136 @@
 namespace nb = nanobind;
 using namespace embodik;
 
+namespace {
+
+nb::list certified_bend_plans_to_python(
+    const std::vector<certified_bend::CandidatePlan> &plans) {
+  nb::list out;
+  for (const auto &plan : plans) {
+    nb::list waypoints;
+    for (const auto &w : plan.waypoints) {
+      waypoints.append(Eigen::Vector3d(w));
+    }
+    out.append(nb::make_tuple(certified_bend::candidate_family_name(plan.family),
+                              waypoints));
+  }
+  return out;
+}
+
+void bind_certified_bend_portfolio(nb::module_ &m) {
+  nb::module_ cb = m.def_submodule(
+      "certified_bend_portfolio",
+      "Pure helpers behind the CERTIFIED_BEND portfolio port (for tests and "
+      "analysis). Plans are (family, [waypoints]) tuples.");
+  cb.def(
+      "radial_plans",
+      [](const Eigen::Vector3d &p, const Eigen::Vector3d &goal, double anchor,
+         double epsilon) {
+        return certified_bend_plans_to_python(
+            certified_bend::radial_plans(p, goal, anchor, epsilon));
+      },
+      nb::arg("position"), nb::arg("goal"), nb::arg("anchor"), nb::arg("epsilon"));
+  cb.def(
+      "v2a_plans",
+      [](const Eigen::Vector3d &p, const Eigen::Vector3d &goal,
+         const Eigen::Vector3d &n) {
+        return certified_bend_plans_to_python(certified_bend::v2a_plans(p, goal, n));
+      },
+      nb::arg("position"), nb::arg("goal"), nb::arg("n_obs"));
+  cb.def("tangent_basis", &certified_bend::tangent_basis, nb::arg("n"), nb::arg("ug"));
+  cb.def("nnls", &certified_bend::nnls, nb::arg("A"), nb::arg("b"),
+         nb::arg("max_iterations") = 300);
+  cb.def(
+      "project_direction",
+      [](const Eigen::MatrixXd &C, const Eigen::MatrixXd &J, const Eigen::Vector3d &v,
+         double mu) {
+        const auto r = certified_bend::project_direction(C, J, v, mu);
+        return nb::make_tuple(Eigen::VectorXd(r.qdot), Eigen::VectorXd(r.duals));
+      },
+      nb::arg("C"), nb::arg("J"), nb::arg("v"), nb::arg("mu") = 1e-3);
+  cb.def("feasible_direction", &certified_bend::feasible_direction, nb::arg("C"),
+         nb::arg("J"), nb::arg("u"));
+  cb.def(
+      "hull_min_norm",
+      [](const Eigen::MatrixXd &C) {
+        const auto r = certified_bend::hull_min_norm(C);
+        return nb::make_tuple(r.tstar, r.peel);
+      },
+      nb::arg("C"));
+  cb.def(
+      "cone_arc",
+      [](const Eigen::MatrixXd &C, const Eigen::MatrixXd &J, const Eigen::Vector3d &vp,
+         const Eigen::Vector3d &ug, int samples) {
+        const auto r = certified_bend::cone_arc(C, J, vp, ug, samples);
+        const char *kind = r.kind == certified_bend::ConeArc::Kind::kArc    ? "arc"
+                           : r.kind == certified_bend::ConeArc::Kind::kFull ? "full"
+                                                                            : "none";
+        return nb::make_tuple(kind, Eigen::Vector3d(r.r1), Eigen::Vector3d(r.r2),
+                              Eigen::Vector3d(r.e1), Eigen::Vector3d(r.e2));
+      },
+      nb::arg("C"), nb::arg("J"), nb::arg("vp"), nb::arg("ug"), nb::arg("samples") = 24);
+  cb.def(
+      "portfolio_plans",
+      [](const Eigen::Vector3d &p, const Eigen::Vector3d &goal, double anchor,
+         double epsilon, const Eigen::MatrixXd &rows, int distinct_keys,
+         const Eigen::MatrixXd &frame_jacobian, const Eigen::Vector3d &contact_normal) {
+        certified_bend::ContactAnalysis contacts;
+        contacts.rows = rows;
+        contacts.distinct_keys = distinct_keys;
+        contacts.frame_jacobian = frame_jacobian;
+        contacts.contact_normal = contact_normal;
+        contacts.has_contact = true;
+        certified_bend::PortfolioInfo info;
+        auto plans = certified_bend::portfolio_plans(p, goal, anchor, epsilon,
+                                                     contacts, &info);
+        nb::dict d;
+        d["cone_used"] = info.cone_used;
+        d["radial"] = info.radial;
+        d["cone"] = info.cone;
+        d["v2a"] = info.v2a;
+        return nb::make_tuple(certified_bend_plans_to_python(plans), d);
+      },
+      nb::arg("position"), nb::arg("goal"), nb::arg("anchor"), nb::arg("epsilon"),
+      nb::arg("rows"), nb::arg("distinct_keys"), nb::arg("frame_jacobian"),
+      nb::arg("contact_normal"));
+  nb::class_<certified_bend::RecurrenceDetector>(cb, "RecurrenceDetector")
+      .def(nb::init<int, int, int, std::size_t>(), nb::arg("window_ticks") = 25,
+           nb::arg("k") = 2, nb::arg("lookback") = 50, nb::arg("max_history") = 8192)
+      .def("sample", &certified_bend::RecurrenceDetector::sample, nb::arg("idx"),
+           nb::arg("code"),
+           "Record tick idx (consecutive from 0) with its row code (-2 = not "
+           "sampled, -1 = none). Returns the firing tick once fired.")
+      .def("register_attempt", &certified_bend::RecurrenceDetector::register_attempt,
+           nb::arg("idx_attempt"), nb::arg("idx_end"))
+      .def("row_before", &certified_bend::RecurrenceDetector::row_before, nb::arg("idx"))
+      .def_prop_ro("count", &certified_bend::RecurrenceDetector::count)
+      .def_prop_ro("fired", &certified_bend::RecurrenceDetector::fired)
+      .def_prop_ro("pending", &certified_bend::RecurrenceDetector::pending)
+      .def_prop_ro("window_ticks", &certified_bend::RecurrenceDetector::window_ticks)
+      .def_prop_ro("k", &certified_bend::RecurrenceDetector::k);
+  nb::class_<certified_bend::HandbackRule>(cb, "HandbackRule")
+      .def(nb::init<>())
+      .def_rw("horizon_ticks", &certified_bend::HandbackRule::horizon_ticks)
+      .def_rw("window_ticks", &certified_bend::HandbackRule::window_ticks)
+      .def_rw("min_windows", &certified_bend::HandbackRule::min_windows)
+      .def_rw("sample_every", &certified_bend::HandbackRule::sample_every)
+      .def_rw("tail_ticks", &certified_bend::HandbackRule::tail_ticks);
+  nb::class_<certified_bend::HandbackWindows>(cb, "HandbackWindows")
+      .def(nb::init<const certified_bend::HandbackRule &>(), nb::arg("rule"))
+      .def("observe", &certified_bend::HandbackWindows::observe, nb::arg("t"),
+           nb::arg("stall_row_bound"))
+      .def("goal_reached", &certified_bend::HandbackWindows::goal_reached)
+      .def_prop_ro("rejected", &certified_bend::HandbackWindows::rejected)
+      .def_prop_ro("bound_windows", &certified_bend::HandbackWindows::bound_windows);
+}
+
+} // namespace
+
 void bind_kinematics_solver(nb::module_ &m) {
+  bind_certified_bend_portfolio(m);
+  nb::enum_<CertifiedBendCandidateSet>(m, "CertifiedBendCandidateSet")
+      .value("DEFAULT", CertifiedBendCandidateSet::kDefault)
+      .value("PORTFOLIO", CertifiedBendCandidateSet::kPortfolio);
   const auto solve_position_step_single =
       static_cast<PositionIKResult (KinematicsSolver::*)(
           const Eigen::VectorXd &, const Eigen::Matrix4d &,
@@ -784,6 +913,38 @@ void bind_kinematics_solver(nb::module_ &m) {
            "concurrently; none means sequential rollouts on this solver.")
       .def("certified_bend_worker_count",
            &KinematicsSolver::certified_bend_worker_count)
+      .def("set_certified_bend_candidate_set",
+           &KinematicsSolver::set_certified_bend_candidate_set, nb::arg("candidate_set"),
+           "DEFAULT keeps the radial candidates; PORTFOLIO adds the contact "
+           "cone and v2a peel/slide/punch plans (no hand-back filter).")
+      .def("certified_bend_candidate_set",
+           &KinematicsSolver::certified_bend_candidate_set)
+      .def("set_certified_bend_portfolio_near_distance",
+           &KinematicsSolver::set_certified_bend_portfolio_near_distance,
+           nb::arg("near"),
+           "Collision rows within min_distance + near (m) enter the contact "
+           "cone (default 0.12).")
+      .def("configure_certified_bend_recurrence",
+           &KinematicsSolver::configure_certified_bend_recurrence,
+           nb::arg("enable"), nb::arg("k") = 2, nb::arg("window") = 0.5,
+           nb::arg("sample_every") = 5, nb::arg("engage_margin") = 0.02,
+           "Recurrence detector (observation only): fires once the row bound "
+           "before a bend attempt re-binds K times within window seconds.")
+      .def("certified_bend_recurrence_fired",
+           &KinematicsSolver::certified_bend_recurrence_fired)
+      .def("certified_bend_recurrence_count",
+           &KinematicsSolver::certified_bend_recurrence_count)
+      .def("configure_certified_bend_all_rejected_alarm",
+           &KinematicsSolver::configure_certified_bend_all_rejected_alarm,
+           nb::arg("enable"), nb::arg("horizon") = 1.0, nb::arg("max_tested") = 8,
+           nb::arg("window") = 0.5, nb::arg("min_windows") = 2, nb::arg("tail") = 2.0,
+           nb::arg("sample_every") = 5, nb::arg("engage_margin") = 0.02,
+           "LOG-ONLY all-rejected alarm: hand-back test of the certified "
+           "candidates, reported in telemetry; never changes the control.")
+      .def("certified_bend_alarm_count", &KinematicsSolver::certified_bend_alarm_count)
+      .def("interrupt_certified_bend", &KinematicsSolver::interrupt_certified_bend,
+           "Cancel a pending search and drop the active bend, keeping the "
+           "consumed budget (used by an escalation layer at commit).")
 
       // CoM support-polygon constraint
       .def(

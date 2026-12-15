@@ -47,6 +47,17 @@ enum class TaskSolveMode {
   kCertifiedBend = 3,
 };
 
+/// EXPERIMENTAL. Candidate detours rolled out by a CERTIFIED_BEND search
+/// (see docs/certified_bend_portfolio.md).
+enum class CertifiedBendCandidateSet {
+  /// The radial set (away-from-goal direction and the world axes); the
+  /// behaviour before the portfolio existed.
+  kDefault = 0,
+  /// radial + contact-cone + contact-normal (v2a) peel/slide/punch plans,
+  /// no hand-back filter.
+  kPortfolio = 1,
+};
+
 enum class CollisionTuningMode {
   kPrecise = 0,
   kBalanced = 1,
@@ -781,6 +792,22 @@ struct PositionIKResult : public VelocitySolverResult {
   bool certified_bend_search_pending = false;
   /// Wall time spent launching, joining and committing certificates (ms).
   double certified_bend_search_time_ms = 0.0;
+  /// EXPERIMENTAL portfolio / detector / alarm diagnostics
+  /// (docs/certified_bend_portfolio.md). Family of the committed plan on the
+  /// commit step ("radial", "cone" or "v2a"; empty otherwise).
+  std::string certified_bend_selected_family;
+  /// The contact-cone gate fired in the search decided on this step.
+  bool certified_bend_cone_used = false;
+  /// Recurrence detector: recurrences counted toward the current goal.
+  int certified_bend_recurrence_count = 0;
+  /// Recurrence detector fired toward the current goal (latched until the
+  /// goal changes). The only intended escalation trigger.
+  bool certified_bend_recurrence_fired = false;
+  /// LOG-ONLY alarm: on the commit step, every tested certified candidate
+  /// failed the hand-back test. Never changes the committed plan.
+  bool certified_bend_all_rejected_alarm = false;
+  /// Candidates hand-back-tested for the alarm on this step (0 when off).
+  int certified_bend_alarm_tested = 0;
 };
 
 /// Lightweight, derived bundle of diagnostics from a PositionIKResult.

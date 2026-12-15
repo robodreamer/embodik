@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <embodik/certified_bend_portfolio.hpp>
 #include <embodik/dual_arm_ects.hpp>
 #include <embodik/pose_task_group.hpp>
 #include <embodik/robot_model.hpp>
@@ -1096,6 +1097,57 @@ public:
       std::vector<std::shared_ptr<KinematicsSolver>> workers);
   std::size_t certified_bend_worker_count() const;
 
+  // ---- Certified-bend portfolio port (EXPERIMENTAL, all off by default) ----
+  // See docs/certified_bend_portfolio.md. With every flag at its default the
+  // search, its selection and the executed trajectory are unchanged.
+
+  /// Candidate set rolled out by each search (default kDefault = radial).
+  /// kPortfolio adds the contact-cone and contact-normal (v2a) families.
+  void set_certified_bend_candidate_set(CertifiedBendCandidateSet set) {
+    certified_bend_config_.candidate_set = set;
+  }
+  CertifiedBendCandidateSet certified_bend_candidate_set() const {
+    return certified_bend_config_.candidate_set;
+  }
+  /// Near-active threshold of the contact analysis above the collision
+  /// min_distance (m; PoC value 0.12).
+  void set_certified_bend_portfolio_near_distance(double near) {
+    certified_bend_config_.portfolio_near = std::max(0.0, near);
+  }
+
+  /// Recurrence detector: fires once the collision pair that was closest and
+  /// engaged (closer than min_distance + engage_margin) before a bend attempt
+  /// is engaged again within 'window' seconds after the attempt ends, 'k'
+  /// times toward the same goal. Rows are sampled every 'sample_every' steps.
+  /// Observation only: it never changes the step; it is reported in
+  /// PositionIKResult::certified_bend_recurrence_* for an escalation layer.
+  void configure_certified_bend_recurrence(bool enable, int k = 2,
+                                           double window = 0.5,
+                                           int sample_every = 5,
+                                           double engage_margin = 0.02);
+  bool certified_bend_recurrence_fired() const;
+  int certified_bend_recurrence_count() const;
+
+  /// LOG-ONLY all-rejected alarm (hand-back filter rule): after each
+  /// certified candidate's rollout, the nominal step is rolled forward for
+  /// 'tail' seconds; the candidate is rejected when the stall pair is engaged
+  /// in at least 'min_windows' of the 'window'-second windows inside the first
+  /// 'horizon' seconds and the goal is not reached. On a commit the best
+  /// 'max_tested' certified candidates are tested in rank order; the alarm is
+  /// raised when none passes. The committed plan is never changed. Costs extra
+  /// rollout steps (in the search, on workers when they are set).
+  void configure_certified_bend_all_rejected_alarm(
+      bool enable, double horizon = 1.0, int max_tested = 8,
+      double window = 0.5, int min_windows = 2, double tail = 2.0,
+      int sample_every = 5, double engage_margin = 0.02);
+  /// Alarms raised toward the current goal.
+  int certified_bend_alarm_count() const;
+
+  /// Stop an executing bend and drop a pending search without touching the
+  /// consumed budget or the recurrence detector (used when an escalation
+  /// layer takes over).
+  void interrupt_certified_bend();
+
   /**
    * @brief Configure a CoM support-polygon constraint (inequality).
    *
@@ -1636,6 +1688,7 @@ private:
   /// ending at the goal.
   struct CertifiedBendPlan {
     std::vector<Eigen::Vector3d> waypoints;
+    certified_bend::CandidateFamily family = certified_bend::CandidateFamily::kRadial;
   };
 
   struct CertifiedBendPending;
@@ -1661,6 +1714,14 @@ private:
     std::size_t phase = 0;
     int phase_steps = 0;
     std::shared_ptr<CertifiedBendPending> pending;
+    // Portfolio port bookkeeping (docs/certified_bend_portfolio.md).
+    long ticks = 0;             // steps handled toward this goal
+    long attempt_tick = -1;     // launch step of the executing bend
+    long pending_launch_tick = -1;
+    bool pending_cone_used = false;
+    std::optional<certified_bend::RecurrenceDetector> detector;
+    long detector_offset = 0;   // ticks before the detector was created
+    int alarm_count = 0;
   };
 
   /// Execution/rollout cursor over a plan (shared so rollouts and execution
@@ -1710,12 +1771,19 @@ private:
     // Set when the owning search is abandoned (goal change, reset): rollouts
     // stop at their next step and the control thread never waits for them.
     std::shared_ptr<std::atomic<bool>> cancel;
+    // LOG-ONLY all-rejected alarm: hand-back tail after certified rollouts.
+    bool alarm = false;
+    certified_bend::HandbackRule alarm_rule;
+    long alarm_stall_row = -1;
+    double alarm_engage_distance = 0.0;
   };
   struct CertifiedBendRolloutOutcome {
     bool feasible = false;
     double final_error = std::numeric_limits<double>::infinity();
     double integral = 0.0;
     int steps = 0;
+    bool alarm_evaluated = false;
+    bool alarm_rejected = false;
   };
   struct CertifiedBendConfig {
     double rollout_dt_scale = 1.0;
@@ -1728,6 +1796,22 @@ private:
     bool prune = true;
     bool accept_first = false;
     std::vector<int> plan_priority;
+    // Portfolio port (EXPERIMENTAL, defaults keep the previous behaviour).
+    CertifiedBendCandidateSet candidate_set = CertifiedBendCandidateSet::kDefault;
+    double portfolio_near = 0.12;
+    bool recurrence = false;
+    int recurrence_k = 2;
+    double recurrence_window = 0.5;
+    int recurrence_sample_every = 5;
+    double recurrence_engage_margin = 0.02;
+    bool alarm = false;
+    double alarm_horizon = 1.0;
+    int alarm_max_tested = 8;
+    double alarm_window = 0.5;
+    int alarm_min_windows = 2;
+    double alarm_tail = 2.0;
+    int alarm_sample_every = 5;
+    double alarm_engage_margin = 0.02;
   };
 
   PositionIKResult solve_position_step_certified_bend(
@@ -1756,6 +1840,23 @@ private:
   std::vector<CertifiedBendPlan> certified_bend_candidates(
       const Eigen::Vector3d &position, const Eigen::Vector3d &goal,
       double anchor, double epsilon) const;
+  /// radial + cone + v2a candidates from the contact analysis at q.
+  std::vector<CertifiedBendPlan> certified_bend_portfolio_candidates(
+      const Eigen::VectorXd &q, const std::string &frame,
+      const Eigen::Vector3d &position, const Eigen::Vector3d &goal,
+      double anchor, double epsilon, bool *cone_used);
+  /// Near-active hard rows, frame Jacobian and binding contact normal at q
+  /// (private kinematics/geometry data; the solver's own state is untouched).
+  certified_bend::ContactAnalysis certified_bend_contact_analysis(
+      const Eigen::VectorXd &q, const std::string &frame,
+      const Eigen::Vector3d &goal, double near);
+  /// Closest active collision pair at q: (pair index, distance), or
+  /// (-1, +inf) without collision geometry (private geometry data).
+  std::pair<long, double> certified_bend_closest_pair(const Eigen::VectorXd &q);
+  /// Hand-back test of the alarm from a candidate's end state.
+  bool certified_bend_handback_rejected(Eigen::VectorXd q,
+                                        const CertifiedBendRolloutSpec &spec,
+                                        const CertifiedBendStepFn &step);
 
   /// Counts detached rollout threads of this solver. Abandoned searches are
   /// cancelled, never joined on the control thread; only the destructor waits
@@ -1812,6 +1913,7 @@ private:
   std::vector<std::shared_ptr<KinematicsSolver>> certified_bend_workers_;
   std::optional<CertifiedBendState> certified_bend_state_;
   std::unique_ptr<pinocchio::Data> certified_bend_fk_data_;
+  std::unique_ptr<pinocchio::GeometryData> certified_bend_geometry_data_;
   /// Immutable outer-command corridor, independent of movable diagnostic captures.
   /// Scalar configuration coordinates use the existing nv-to-nq mapping.
   struct PositionStepSeedCorridor {

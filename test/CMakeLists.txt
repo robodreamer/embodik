@@ -599,6 +599,20 @@ add_test(NAME test_certified_bend_native
     COMMAND test_certified_bend_native
 )
 
+add_executable(test_certified_bend_portfolio_native
+    test_certified_bend_portfolio_native.cpp
+)
+
+target_link_libraries(test_certified_bend_portfolio_native
+    embodik_core
+    GTest::gtest_main
+    GTest::gtest
+)
+
+add_test(NAME test_certified_bend_portfolio_native
+    COMMAND test_certified_bend_portfolio_native
+)
+
 add_executable(test_shared_constraint_definitions
     test_shared_constraint_definitions.cpp
 )

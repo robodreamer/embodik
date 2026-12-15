@@ -904,6 +904,18 @@ NB_MODULE(_embodik_impl, m) {
               &eik::PositionIKResult::certified_bend_search_pending)
       .def_ro("certified_bend_search_time_ms",
               &eik::PositionIKResult::certified_bend_search_time_ms)
+      .def_ro("certified_bend_selected_family",
+              &eik::PositionIKResult::certified_bend_selected_family)
+      .def_ro("certified_bend_cone_used",
+              &eik::PositionIKResult::certified_bend_cone_used)
+      .def_ro("certified_bend_recurrence_count",
+              &eik::PositionIKResult::certified_bend_recurrence_count)
+      .def_ro("certified_bend_recurrence_fired",
+              &eik::PositionIKResult::certified_bend_recurrence_fired)
+      .def_ro("certified_bend_all_rejected_alarm",
+              &eik::PositionIKResult::certified_bend_all_rejected_alarm)
+      .def_ro("certified_bend_alarm_tested",
+              &eik::PositionIKResult::certified_bend_alarm_tested)
       .def_prop_ro(
           "diagnostics",
           [](const eik::PositionIKResult &r) {
