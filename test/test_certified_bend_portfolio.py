@@ -466,3 +466,106 @@ def test_detector_fires_in_trap_and_escalation_aborts_to_portfolio(tmp_path):
     assert tele["trigger_tick"] == next(i for i, c in enumerate(counts) if c >= 2)
     assert tele["found"] is False and tele["outcome"] == "no_path"
     assert esc.state == "done"  # one escalation per goal; control is the portfolio again
+
+
+# ------------------------------------------- off-tick re-check (thread mode)
+def _thread_escalation_with_plan(tmp_path, path_points, **cfg):
+    """Thread-mode escalation parked in 'planning' with a finished plan injected."""
+    import threading
+
+    _, solver, _ = tcb._make_solver(tmp_path)
+    _, planner, _ = tcb._make_solver(tmp_path)
+    config = esc_mod.WaypointEscalationConfig(mode="thread", **cfg)
+    esc = esc_mod.WaypointEscalation(solver, planner, "tool", "tool", config)
+    esc._goal = tcb._GOAL.copy()
+    q = tcb._START_Q.copy()
+    esc.telemetry = dict(trigger_tick=0, outcome="pending")
+    esc.state = "planning"
+    esc._plan_result = dict(
+        overrun=False, path=[(None, q)] + [(p, None) for p in path_points], plan_cpu=0.0
+    )
+    esc._commit_tick = 1
+    esc.tick = 1
+    return solver, esc, threading
+
+
+_AROUND = [
+    np.array([0.36, 0.0, 0.15]),
+    np.array([0.36, 0.0, -0.15]),
+    tcb._GOAL,
+]
+
+
+def test_thread_mode_recheck_runs_off_the_control_tick(tmp_path, monkeypatch):
+    solver, esc, threading = _thread_escalation_with_plan(tmp_path, _AROUND)
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    pose = tcb._goal_pose()
+    gate = threading.Event()
+    real = esc_mod.revalidate_path
+    calls = []
+
+    def slow_revalidate(*args, **kwargs):
+        calls.append(threading.current_thread().name)
+        gate.wait(10.0)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(esc_mod, "revalidate_path", slow_revalidate)
+    q = tcb._START_Q.copy()
+    esc.step(q, pose, opts)  # starts the background re-check
+    assert esc.state == "revalidating"
+    # Control ticks keep returning while the re-check is blocked in the background,
+    # and they apply the portfolio step.
+    for _ in range(5):
+        r = esc.step(q, pose, opts)
+        assert esc.state == "revalidating"
+        ref = solver.solve_position_step(q, pose, "tool", opts)
+        np.testing.assert_allclose(r.q_solution, ref.q_solution, rtol=0, atol=1e-12)
+    gate.set()
+    esc._reval_thread.join(10.0)
+    esc.step(q, pose, opts)  # commit tick: drift 0 -> execute
+    assert calls == ["embodik-waypoint-revalidation"]
+    assert esc.telemetry["reval_ok"] is True, esc.telemetry
+    assert esc.telemetry["commit_drift"] == 0.0
+    assert esc.state == "executing"
+    for _ in range(400):
+        r = esc.step(q, pose, opts)
+        q = np.asarray(r.q_solution, dtype=float).copy()
+        if esc.state == "done":
+            break
+    assert esc.telemetry["outcome"] == "goal", esc.telemetry
+
+
+def test_thread_mode_commit_drift_aborts_to_portfolio(tmp_path):
+    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND)
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    pose = tcb._goal_pose()
+    q = tcb._START_Q.copy()
+    esc.step(q, pose, opts)
+    assert esc.state == "revalidating"
+    esc._reval_thread.join(10.0)
+    moved = q + np.array([0.05, 0.0])  # robot moved while the re-check ran
+    esc.step(moved, pose, opts)
+    assert esc.telemetry["reval_ok"] is True
+    assert esc.telemetry["commit_drift"] > esc.config.commit_drift_tol
+    assert esc.telemetry["outcome"] == "commit_drift" and esc.state == "done"
+
+
+def test_thread_mode_recheck_failure_aborts_to_portfolio(tmp_path):
+    solver, esc, _ = _thread_escalation_with_plan(tmp_path, [np.array([0.7, 0.0, 0.0]), tcb._GOAL])
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    q = tcb._START_Q.copy()
+    esc.step(q, tcb._goal_pose(), opts)
+    esc._reval_thread.join(10.0)
+    esc.step(q, tcb._goal_pose(), opts)
+    assert esc.telemetry["reval_ok"] is False
+    assert esc.telemetry["outcome"] == "reval_fail" and esc.state == "done"
+
+
+def test_thread_mode_recheck_overrun_aborts_to_portfolio(tmp_path):
+    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND, revalidation_budget=1e-9)
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    q = tcb._START_Q.copy()
+    esc.step(q, tcb._goal_pose(), opts)
+    esc._reval_thread.join(10.0)
+    esc.step(q, tcb._goal_pose(), opts)
+    assert esc.telemetry["outcome"] == "reval_overrun" and esc.state == "done"

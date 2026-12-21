@@ -43,8 +43,8 @@ Solver accessors: `certified_bend_recurrence_fired()`, `certified_bend_recurrenc
 `certified_bend_alarm_count()` and `interrupt_certified_bend()`. `WaypointEscalation.telemetry`
 records the escalation: trigger tick, plan CPU time, overrun, path found, re-certification
 result, the edge that failed, execution ticks and outcome. The outcome is one of
-`overrun`, `no_path`, `planner_error`, `reval_fail`, `goal`, `cert_abort`, `stall` or
-`horizon`.
+`overrun`, `no_path`, `planner_error`, `reval_fail`, `reval_overrun`, `commit_drift`,
+`goal`, `cert_abort`, `stall` or `horizon`.
 
 ## How each piece behaves
 
@@ -93,8 +93,14 @@ per goal:
    direct attempt. Edges are tracked straight segments: 2 cm substeps, residual < 3 mm,
    |dq| < 0.25, clearance ≥ min_distance + 5 mm.
 2. The portfolio keeps acting while it plans.
-3. At commit the whole path is re-certified from the **current** configuration. An overrun,
-   no path, or a failed re-certification aborts back to the portfolio.
+3. The whole path is re-certified from the configuration at the moment the plan is ready.
+   In the default `thread` mode this re-check runs on a background thread, off the control
+   tick, from a snapshot of the configuration; the portfolio keeps acting meanwhile. When it
+   finishes, the commit tick only checks that the robot has not drifted from that snapshot
+   by more than `commit_drift_tol` (max |dq|, default 1e-3). An overrun, no path, a failed
+   re-certification (`reval_fail`, or `reval_overrun` in thread mode) or too much drift
+   (`commit_drift`) aborts back to the portfolio. `inline` and `virtual` modes keep the
+   deterministic synchronous re-check from the current configuration on the commit tick.
 4. A validated path runs through the SCALE position step with the bend certificate against
    each subgoal (eps 0.35, D 3.5 s, B 1.2, H 5 s). A broken certificate, a stall or the
    horizon hands control back to the portfolio.
@@ -116,9 +122,11 @@ per goal:
 - **Escalation planner.** There is no per-subgoal IK, because there is no FK database:
   feasibility comes only from lazily tracked edges. Subgoals are sampled in 3-D balls.
   Tracking uses a dead-beat position gain so its IK iterations converge. A substep that
-  starts below the clearance floor may only keep or raise clearance. Commit-time
-  re-certification runs synchronously on the control tick. Python threads hold the GIL during
-  C++ calls. Only a single `FrameTask` is supported.
+  starts below the clearance floor may only keep or raise clearance. In `thread` mode the
+  commit-time re-certification runs on a background thread, and the commit tick applies a
+  drift guard against the snapshot it started from. Python threads hold the GIL during
+  C++ calls, so background planning or re-checking can still delay control ticks while a
+  C++ call runs. Only a single `FrameTask` is supported.
 
 ## Evidence (toy experiments, not this solver)
 

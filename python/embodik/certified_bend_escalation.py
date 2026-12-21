@@ -101,6 +101,10 @@ class WaypointEscalationConfig:
     # Fixed commit delay in ticks (overrides the mode's own rule; >= 1). Useful in tests.
     commit_delay_ticks: Optional[int] = None
     seed: int = 0
+    # Thread mode only: max joint drift (max |dq|, rad or m) allowed between the
+    # configuration snapshotted when the background re-check started and the
+    # configuration on the tick that commits the re-checked path.
+    commit_drift_tol: float = 1e-3
 
 
 def _clone_options(options):
@@ -368,18 +372,21 @@ class WaypointEscalation:
             raise ValueError("mode must be 'thread', 'virtual' or 'inline'")
         self._goal: Optional[np.ndarray] = None
         self._thread: Optional[threading.Thread] = None
+        self._reval_thread: Optional[threading.Thread] = None
         self.reset()
 
     # ------------------------------------------------------------------ state
     def reset(self) -> None:
         """Forget the escalation of the current goal (a new goal does this too)."""
         self._join()
-        self.state = "idle"  # idle | planning | executing | done
+        self.state = "idle"  # idle | planning | revalidating | executing | done
         self.tick = 0
         self.telemetry: Dict[str, Any] = {}
         self._plan_result: Optional[Dict[str, Any]] = None
         self._commit_tick: Optional[int] = None
         self._exec: Optional[_Execution] = None
+        self._reval_q: Optional[np.ndarray] = None
+        self._reval_result: Optional[Dict[str, Any]] = None
 
     @property
     def escalated(self) -> bool:
@@ -398,7 +405,14 @@ class WaypointEscalation:
         self.tick += 1
 
         if self.state == "planning" and self._ready(tick):
-            self._commit(q, goal_pose, options, tick)
+            if self.config.mode == "thread" and self._thread is None:
+                # Thread mode: re-check the path on a background thread, off the control tick.
+                self._start_revalidation(q, goal_pose, options, tick)
+            else:
+                # inline / virtual: deterministic synchronous re-check at commit.
+                self._commit(q, goal_pose, options, tick)
+        if self.state == "revalidating":
+            self._poll_revalidation(q, tick)
         if self.state == "executing":
             return self._execute_tick(q, goal_pose, options, tick)
 
@@ -507,10 +521,100 @@ class WaypointEscalation:
         return True
 
     def _join(self) -> None:
-        thread = getattr(self, "_thread", None)
+        for attr in ("_thread", "_reval_thread"):
+            thread = getattr(self, attr, None)
+            if thread is not None:
+                thread.join()
+            setattr(self, attr, None)
+
+    def _revalidate(self, q_snap, goal_pose, options) -> Dict[str, Any]:
+        """Run the commit-time re-check from ``q_snap`` (called on the worker thread)."""
+        cfg = self.config
+        path = (self._plan_result or {}).get("path") or []
+        tracker = self._make_tracker(goal_pose, options)
+        c0 = tracker.clock()
+        w0 = time.perf_counter()
+        out: Dict[str, Any] = dict(overrun=False, validated=None, failed_edge=None)
+        try:
+            validated, failed_edge = revalidate_path(
+                tracker, q_snap, [x for x, _ in path[1:]], cfg.revalidation_budget
+            )
+            out.update(validated=validated, failed_edge=failed_edge)
+        except PlannerOverrun:
+            out.update(overrun=True, failed_edge=-1)
+        except Exception as exc:  # never let the re-check kill the control loop
+            out.update(failed_edge=-1, error=repr(exc))
+        out["reval_cpu"] = tracker.clock() - c0
+        out["reval_wall"] = time.perf_counter() - w0
+        return out
+
+    def _start_revalidation(self, q, goal_pose, options, tick) -> None:
+        """Thread mode: snapshot q and re-check the planned path off the control tick."""
+        res = self._plan_result or {}
+        self.telemetry["reval_start_tick"] = tick
+        if res.get("overrun"):
+            return self._abort("overrun")
+        if res.get("path") is None:
+            return self._abort("no_path" if "error" not in res else "planner_error")
+        q_snap = np.asarray(q, dtype=float).copy()
+        self._reval_q = q_snap
+        self._reval_result = None
+        goal_pose = np.asarray(goal_pose, dtype=float).copy()
+
+        def run() -> None:
+            self._reval_result = self._revalidate(q_snap, goal_pose, options)
+
+        self.state = "revalidating"
+        self._reval_thread = threading.Thread(
+            target=run, name="embodik-waypoint-revalidation", daemon=True
+        )
+        self._reval_thread.start()
+
+    def _poll_revalidation(self, q, tick) -> None:
+        """Thread mode: once the background re-check finished, commit or abort (O(nq))."""
+        thread = self._reval_thread
         if thread is not None:
+            if thread.is_alive():
+                return
             thread.join()
-        self._thread = None
+            self._reval_thread = None
+        res = self._reval_result or dict(overrun=False, validated=None, failed_edge=-1)
+        self.telemetry["commit_tick"] = tick
+        self.telemetry["flag_to_commit_ticks"] = tick - int(self.telemetry["trigger_tick"])
+        self.telemetry["reval_ticks"] = tick - int(self.telemetry["reval_start_tick"])
+        self.telemetry["reval_cpu"] = res.get("reval_cpu")
+        self.telemetry["reval_wall"] = res.get("reval_wall")
+        if "error" in res:
+            self.telemetry["error"] = res["error"]
+        if res.get("overrun"):
+            self.telemetry["reval_ok"] = False
+            self.telemetry["reval_fail_edge"] = -1
+            return self._abort("reval_overrun")
+        validated = res.get("validated")
+        if validated is None:
+            self.telemetry["reval_ok"] = False
+            self.telemetry["reval_fail_edge"] = res.get("failed_edge")
+            return self._abort("reval_fail")
+        self.telemetry["reval_ok"] = True
+        drift = (
+            float(np.max(np.abs(np.asarray(q, dtype=float) - self._reval_q)))
+            if self._reval_q is not None
+            else float("inf")
+        )
+        self.telemetry["commit_drift"] = drift
+        if not drift <= float(self.config.commit_drift_tol):
+            # The robot moved while the path was being re-checked from the snapshot.
+            return self._abort("commit_drift")
+        self._begin_execution(validated)
+
+    def _begin_execution(self, validated) -> None:
+        self.telemetry["exec_ticks"] = 0
+        self.telemetry["segments_done"] = 0
+        interrupt = getattr(self.solver, "interrupt_certified_bend", None)
+        if callable(interrupt):
+            interrupt()  # the commit preempts a bend in progress
+        self._exec = _Execution(path=validated)
+        self.state = "executing"
 
     def _commit(self, q, goal_pose, options, tick) -> None:
         cfg = self.config
@@ -536,13 +640,7 @@ class WaypointEscalation:
             self.telemetry["reval_fail_edge"] = failed_edge
             return self._abort("reval_fail")
         self.telemetry["reval_ok"] = True
-        self.telemetry["exec_ticks"] = 0
-        self.telemetry["segments_done"] = 0
-        interrupt = getattr(self.solver, "interrupt_certified_bend", None)
-        if callable(interrupt):
-            interrupt()  # the commit preempts a bend in progress
-        self._exec = _Execution(path=validated)
-        self.state = "executing"
+        self._begin_execution(validated)
 
     def _abort(self, outcome: str) -> None:
         self.telemetry["outcome"] = outcome
