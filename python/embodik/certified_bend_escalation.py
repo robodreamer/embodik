@@ -101,10 +101,15 @@ class WaypointEscalationConfig:
     # Fixed commit delay in ticks (overrides the mode's own rule; >= 1). Useful in tests.
     commit_delay_ticks: Optional[int] = None
     seed: int = 0
-    # Thread mode only: max joint drift (max |dq|, rad or m) allowed between the
-    # configuration snapshotted when the background re-check started and the
-    # configuration on the tick that commits the re-checked path.
+    # Thread mode only: max joint drift (max |dq|, rad or m) allowed for direct
+    # commit without a bridge check between the configuration snapshotted when
+    # the background re-check started and the configuration on the commit tick.
     commit_drift_tol: float = 1e-3
+    # Thread mode only: when drift exceeds commit_drift_tol but stays within
+    # commit_bridge_max_drift, attempt a short bounded bridge re-check from
+    # q_now to the revalidated path's start before committing.
+    commit_bridge_max_drift: float = 0.25
+    commit_bridge_budget: float = 0.01
 
 
 def _clone_options(options):
@@ -361,8 +366,13 @@ class WaypointEscalation:
         frame: Optional[str] = None,
         config: Optional[WaypointEscalationConfig] = None,
     ) -> None:
-        if planning_solver is solver:
-            raise ValueError("planning_solver must be a separate KinematicsSolver")
+        if planning_solver is solver or (
+            getattr(planning_solver, "robot", None) is not None
+            and getattr(planning_solver, "robot", None) is getattr(solver, "robot", None)
+        ):
+            raise ValueError(
+                "planning_solver must be a separate KinematicsSolver with its own RobotModel"
+            )
         self.solver = solver
         self.planning_solver = planning_solver
         self.task_name = task_name
@@ -411,8 +421,8 @@ class WaypointEscalation:
             else:
                 # inline / virtual: deterministic synchronous re-check at commit.
                 self._commit(q, goal_pose, options, tick)
-        if self.state == "revalidating":
-            self._poll_revalidation(q, tick)
+        elif self.state == "revalidating":
+            self._poll_revalidation(q, goal_pose, options, tick)
         if self.state == "executing":
             return self._execute_tick(q, goal_pose, options, tick)
 
@@ -570,8 +580,15 @@ class WaypointEscalation:
         )
         self._reval_thread.start()
 
-    def _poll_revalidation(self, q, tick) -> None:
-        """Thread mode: once the background re-check finished, commit or abort (O(nq))."""
+    def _poll_revalidation(self, q, goal_pose, options, tick) -> None:
+        """Thread mode: once the background re-check finished, commit or abort.
+
+        If joint drift since the revalidation snapshot is within commit_drift_tol,
+        commits directly in O(nq). If drift exceeds commit_drift_tol but stays within
+        commit_bridge_max_drift, runs a short bounded bridge re-check from q to the
+        revalidated start using the same SegmentTracker rules before committing;
+        otherwise aborts with commit_drift.
+        """
         thread = self._reval_thread
         if thread is not None:
             if thread.is_alive():
@@ -596,16 +613,44 @@ class WaypointEscalation:
             self.telemetry["reval_fail_edge"] = res.get("failed_edge")
             return self._abort("reval_fail")
         self.telemetry["reval_ok"] = True
+        q_now = np.asarray(q, dtype=float)
         drift = (
-            float(np.max(np.abs(np.asarray(q, dtype=float) - self._reval_q)))
+            float(np.max(np.abs(q_now - self._reval_q)))
             if self._reval_q is not None
             else float("inf")
         )
         self.telemetry["commit_drift"] = drift
-        if not drift <= float(self.config.commit_drift_tol):
-            # The robot moved while the path was being re-checked from the snapshot.
+        cfg = self.config
+        if drift <= float(cfg.commit_drift_tol):
+            self.telemetry["bridge_attempted"] = False
+            self._begin_execution(validated)
+            return
+        if not (
+            drift <= float(cfg.commit_bridge_max_drift) and float(cfg.commit_bridge_budget) > 0.0
+        ):
+            self.telemetry["bridge_attempted"] = False
+            self.telemetry["bridge_ok"] = False
             return self._abort("commit_drift")
-        self._begin_execution(validated)
+        # Short bounded bridge re-check from q_now to the revalidated path's start.
+        self.telemetry["bridge_attempted"] = True
+        tracker = self._make_tracker(goal_pose, options)
+        w0 = time.perf_counter()
+        c0 = tracker.clock()
+        x_now = tracker.position(q_now)
+        x_snap = np.asarray(validated[0][0], dtype=float)
+        try:
+            ok, _ = tracker.track(q_now, x_now, x_snap, c0 + float(cfg.commit_bridge_budget))
+        except PlannerOverrun:
+            ok = False
+        except Exception as exc:
+            self.telemetry["bridge_error"] = repr(exc)
+            ok = False
+        self.telemetry["bridge_wall"] = time.perf_counter() - w0
+        self.telemetry["bridge_cpu"] = tracker.clock() - c0
+        self.telemetry["bridge_ok"] = bool(ok)
+        if not ok:
+            return self._abort("commit_drift")
+        self._begin_execution([(x_now, q_now.copy())] + list(validated))
 
     def _begin_execution(self, validated) -> None:
         self.telemetry["exec_ticks"] = 0

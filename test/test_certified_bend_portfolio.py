@@ -535,7 +535,7 @@ def test_thread_mode_recheck_runs_off_the_control_tick(tmp_path, monkeypatch):
     assert esc.telemetry["outcome"] == "goal", esc.telemetry
 
 
-def test_thread_mode_commit_drift_aborts_to_portfolio(tmp_path):
+def test_thread_mode_small_drift_commits_without_bridge(tmp_path):
     solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND)
     opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
     pose = tcb._goal_pose()
@@ -543,11 +543,88 @@ def test_thread_mode_commit_drift_aborts_to_portfolio(tmp_path):
     esc.step(q, pose, opts)
     assert esc.state == "revalidating"
     esc._reval_thread.join(10.0)
-    moved = q + np.array([0.05, 0.0])  # robot moved while the re-check ran
+    tiny = q + np.array([5e-4, 0.0])  # within commit_drift_tol (1e-3)
+    esc.step(tiny, pose, opts)
+    assert esc.telemetry["reval_ok"] is True
+    assert esc.telemetry["bridge_attempted"] is False
+    assert esc.state == "executing"
+
+
+def test_thread_mode_moderate_drift_bridges_and_commits(tmp_path):
+    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND)
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    pose = tcb._goal_pose()
+    q = tcb._START_Q.copy()
+    esc.step(q, pose, opts)
+    assert esc.state == "revalidating"
+    esc._reval_thread.join(10.0)
+    moved = q + np.array([-0.05, 0.0])  # past commit_drift_tol, clear short bridge to q
     esc.step(moved, pose, opts)
     assert esc.telemetry["reval_ok"] is True
     assert esc.telemetry["commit_drift"] > esc.config.commit_drift_tol
+    assert esc.telemetry["bridge_attempted"] is True
+    assert esc.telemetry["bridge_ok"] is True, esc.telemetry
+    assert esc.state == "executing"
+    cur = moved.copy()
+    for _ in range(400):
+        r = esc.step(cur, pose, opts)
+        cur = np.asarray(r.q_solution, dtype=float).copy()
+        if esc.state == "done":
+            break
+    assert esc.telemetry["outcome"] == "goal", esc.telemetry
+
+
+def test_thread_mode_blocked_bridge_aborts_to_portfolio(tmp_path):
+    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND, commit_bridge_max_drift=0.5)
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    pose = tcb._goal_pose()
+    q = tcb._START_Q.copy()
+    esc.step(q, pose, opts)
+    assert esc.state == "revalidating"
+    esc._reval_thread.join(10.0)
+    # Place q on the opposite side of the board so the straight bridge crosses the obstacle.
+    across = np.array([0.7, -0.15])
+    esc.step(across, pose, opts)
+    assert esc.telemetry["reval_ok"] is True
+    assert esc.telemetry["bridge_attempted"] is True
+    assert esc.telemetry["bridge_ok"] is False
     assert esc.telemetry["outcome"] == "commit_drift" and esc.state == "done"
+
+
+def test_thread_mode_excessive_drift_aborts_without_bridge(tmp_path):
+    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND, commit_bridge_max_drift=0.02)
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    pose = tcb._goal_pose()
+    q = tcb._START_Q.copy()
+    esc.step(q, pose, opts)
+    assert esc.state == "revalidating"
+    esc._reval_thread.join(10.0)
+    moved = q + np.array([0.05, 0.0])  # exceeds commit_bridge_max_drift
+    esc.step(moved, pose, opts)
+    assert esc.telemetry["reval_ok"] is True
+    assert esc.telemetry["bridge_attempted"] is False
+    assert esc.telemetry["bridge_ok"] is False
+    assert esc.telemetry["outcome"] == "commit_drift" and esc.state == "done"
+
+
+def test_thread_mode_tight_loop_does_not_starve_revalidation(tmp_path):
+    import time
+
+    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND)
+    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
+    pose = tcb._goal_pose()
+    q = tcb._START_Q.copy()
+    t0 = time.perf_counter()
+    esc.step(q, pose, opts)
+    assert esc.state == "revalidating"
+    ticks = 0
+    while esc.state == "revalidating" and (time.perf_counter() - t0) < 5.0:
+        esc.step(q, pose, opts)
+        ticks += 1
+    elapsed = time.perf_counter() - t0
+    assert esc.state != "revalidating", f"revalidation starved after {ticks} ticks / {elapsed:.2f}s"
+    assert esc.telemetry["reval_ok"] is True
+    assert esc.telemetry["reval_wall"] < 0.2, esc.telemetry
 
 
 def test_thread_mode_recheck_failure_aborts_to_portfolio(tmp_path):

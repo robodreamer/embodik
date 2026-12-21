@@ -218,7 +218,7 @@ void bind_robot_model(nb::module_ &m) {
 
       // Configuration methods
       .def("update_configuration", &RobotModel::update_configuration,
-           nb::arg("q"),
+           nb::arg("q"), nb::call_guard<nb::gil_scoped_release>(),
            "Update robot configuration and compute forward kinematics")
 
       .def(
@@ -226,15 +226,18 @@ void bind_robot_model(nb::module_ &m) {
           [](RobotModel &self, const Eigen::VectorXd &q,
              const Eigen::VectorXd &v) { self.update_kinematics(q, v); },
           nb::arg("q"), nb::arg("v") = Eigen::VectorXd(),
+          nb::call_guard<nb::gil_scoped_release>(),
           "Update robot configuration and optionally velocity")
 
       // Frame operations
       .def("get_frame_pose", &RobotModel::get_frame_pose, nb::arg("frame_name"),
+           nb::call_guard<nb::gil_scoped_release>(),
            "Get pose of specified frame as SE3 transformation")
 
       .def("get_frame_jacobian", &RobotModel::get_frame_jacobian,
            nb::arg("frame_name"),
            nb::arg("reference_frame") = pinocchio::LOCAL_WORLD_ALIGNED,
+           nb::call_guard<nb::gil_scoped_release>(),
            "Get 6xN Jacobian of specified frame")
 
       // Center of mass
@@ -675,6 +678,7 @@ void bind_robot_model(nb::module_ &m) {
 
       .def("compute_min_collision_distance",
            &RobotModel::compute_min_collision_distance,
+           nb::call_guard<nb::gil_scoped_release>(),
            "Compute minimum collision distance at current configuration.\n\n"
            "Returns:\n"
            "    Minimum distance across all collision pairs, or inf if no "
@@ -682,6 +686,7 @@ void bind_robot_model(nb::module_ &m) {
 
       .def("compute_collision_distances",
            &RobotModel::compute_collision_distances,
+           nb::call_guard<nb::gil_scoped_release>(),
            "Compute collision distances for all pairs at current "
            "configuration.\n\n"
            "Returns:\n"

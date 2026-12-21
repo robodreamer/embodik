@@ -96,11 +96,18 @@ per goal:
 3. The whole path is re-certified from the configuration at the moment the plan is ready.
    In the default `thread` mode this re-check runs on a background thread, off the control
    tick, from a snapshot of the configuration; the portfolio keeps acting meanwhile. When it
-   finishes, the commit tick only checks that the robot has not drifted from that snapshot
-   by more than `commit_drift_tol` (max |dq|, default 1e-3). An overrun, no path, a failed
-   re-certification (`reval_fail`, or `reval_overrun` in thread mode) or too much drift
-   (`commit_drift`) aborts back to the portfolio. `inline` and `virtual` modes keep the
-   deterministic synchronous re-check from the current configuration on the commit tick.
+   finishes, the commit tick checks the joint drift `max |q_now - q_snap|`:
+   - If drift is at most `commit_drift_tol` (default 1e-3), the path commits directly.
+   - If drift exceeds `commit_drift_tol` but is at most `commit_bridge_max_drift` (default
+     0.25), the commit tick runs a short bounded bridge re-check (`commit_bridge_budget`,
+     default 10 ms) from `q_now` to the revalidated start using the same `SegmentTracker`
+     clearance and IK rules. If the bridge passes, the bridged path commits; otherwise it
+     aborts with `commit_drift`.
+   - If drift exceeds `commit_bridge_max_drift`, or if planning/revalidation fails or
+     overruns (`overrun`, `no_path`, `reval_fail`, `reval_overrun`), control returns to the
+     portfolio.
+   `inline` and `virtual` modes keep the deterministic synchronous re-check from the
+   current configuration on the commit tick.
 4. A validated path runs through the SCALE position step with the bend certificate against
    each subgoal (eps 0.35, D 3.5 s, B 1.2, H 5 s). A broken certificate, a stall or the
    horizon hands control back to the portfolio.
@@ -124,9 +131,11 @@ per goal:
   Tracking uses a dead-beat position gain so its IK iterations converge. A substep that
   starts below the clearance floor may only keep or raise clearance. In `thread` mode the
   commit-time re-certification runs on a background thread, and the commit tick applies a
-  drift guard against the snapshot it started from. Python threads hold the GIL during
-  C++ calls, so background planning or re-checking can still delay control ticks while a
-  C++ call runs. Only a single `FrameTask` is supported.
+  drift guard with a short bounded bridge re-check when the robot moved within
+  `commit_bridge_max_drift`. The core solver and robot-model C++ bindings release the GIL
+  around pure C++ compute (requiring a separate `planning_solver` with its own
+  `RobotModel`), so tight control loops do not starve the background thread. Only a single
+  `FrameTask` is supported.
 
 ## Evidence (toy experiments, not this solver)
 

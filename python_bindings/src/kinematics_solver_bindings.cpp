@@ -322,6 +322,7 @@ void bind_kinematics_solver(nb::module_ &m) {
            nb::arg("current_q") = Eigen::VectorXd(),
            nb::arg("apply_limits") = true,
            nb::arg("stall_recovery") = false,
+           nb::call_guard<nb::gil_scoped_release>(),
            "Solve for joint velocities without integration. Returns velocities "
            "and identifies saturated joints. When stall_recovery=True, "
            "enables automatic stall detection and collision-margin relaxation "
@@ -331,6 +332,7 @@ void bind_kinematics_solver(nb::module_ &m) {
            &KinematicsSolver::solve_velocity_with_state, nb::arg("current_q"),
            nb::arg("current_dq"), nb::arg("apply_limits") = true,
            nb::arg("stall_recovery") = false,
+           nb::call_guard<nb::gil_scoped_release>(),
            "Solve velocity IK with explicit current joint velocity state. "
            "Required when velocity-ZMP constraints are enabled.")
       .def(
@@ -486,6 +488,7 @@ void bind_kinematics_solver(nb::module_ &m) {
       .def("solve_position", &KinematicsSolver::solve_position,
            nb::arg("seed_q"), nb::arg("target_pose"), nb::arg("frame_name"),
            nb::arg("options") = PositionIKOptions(),
+           nb::call_guard<nb::gil_scoped_release>(),
            "Solve position-level IK to reach target pose. With "
            "options.classify_stagnation_as_no_progress=True, stagnation exits "
            "return SolverStatus.NO_PROGRESS.")
@@ -494,6 +497,7 @@ void bind_kinematics_solver(nb::module_ &m) {
            nb::arg("current_q"), nb::arg("target_pose"),
            nb::arg("frame_task_name"),
            nb::arg("options") = PositionStepOptions(),
+           nb::call_guard<nb::gil_scoped_release>(),
            "Stepping position IK using the solver's registered tasks. "
            "Sets the target pose on the named FrameTask, computes pose "
            "error internally, scales it by position_gain / "
@@ -521,11 +525,13 @@ void bind_kinematics_solver(nb::module_ &m) {
           nb::arg("current_q"), nb::arg("target_pose"),
           nb::arg("frame_task_name"),
           nb::arg("options") = PositionStepOptions(),
+          nb::call_guard<nb::gil_scoped_release>(),
           "Stepping position IK overload that accepts SE3/Rt directly. "
           "Equivalent to passing target_pose.homogeneous().")
       .def("solve_position_step", solve_position_step_multi,
            nb::arg("current_q"), nb::arg("targets"),
            nb::arg("options") = PositionStepOptions(),
+           nb::call_guard<nb::gil_scoped_release>(),
            "Stepping position IK for multiple registered pose tasks. "
            "Each TaskTarget carries task_name, target_pose, and per-task "
            "position/orientation gains. For each step, all task target "
@@ -540,6 +546,7 @@ void bind_kinematics_solver(nb::module_ &m) {
       .def("solve_position_in_tcp", &KinematicsSolver::solve_position_in_tcp,
            nb::arg("seed_q"), nb::arg("relative_target"), nb::arg("frame_name"),
            nb::arg("options") = PositionIKOptions(),
+           nb::call_guard<nb::gil_scoped_release>(),
            "Solve position-level IK with target relative to TCP frame")
 
       .def_prop_rw("dt", &KinematicsSolver::get_dt, &KinematicsSolver::set_dt,
@@ -1124,6 +1131,7 @@ void bind_kinematics_solver(nb::module_ &m) {
            "policy, geometry, or active pairs. Does not validate collision safety.")
       .def("evaluate_collision_pair_distances",
            &KinematicsSolver::evaluate_collision_pair_distances, nb::arg("q"),
+           nb::call_guard<nb::gil_scoped_release>(),
            "Fresh exact distances and configured clearances for every allowed "
            "active pair. Requires finite full nq and preserves robot state. "
            "Returns None without enabled policy, geometry, or active pairs; "
@@ -1131,6 +1139,7 @@ void bind_kinematics_solver(nb::module_ &m) {
       .def("evaluate_min_collision_distance",
            &KinematicsSolver::evaluate_min_collision_distance,
            nb::arg("current_q") = Eigen::VectorXd(),
+           nb::call_guard<nb::gil_scoped_release>(),
            "Evaluate minimum collision distance at the given configuration. "
            "If current_q is empty, uses the current configuration.")
 
