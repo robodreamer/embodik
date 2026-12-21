@@ -171,21 +171,21 @@ def test_recurrence_detector_firing_logic():
     for idx in range(10):
         det.sample(idx, 3)
     det.register_attempt(9, 10)  # row 3 bound before the attempt
-    det.sample(10, 3)            # idx == end: not after the attempt, no count
+    det.sample(10, 3)  # idx == end: not after the attempt, no count
     assert det.count == 0
-    det.sample(11, 3)            # re-bind within W
+    det.sample(11, 3)  # re-bind within W
     assert det.count == 1 and det.fired is None
     det.register_attempt(11, 20)
     for idx in range(12, 46):
         det.sample(idx, -1 if idx != 46 else 3)
-    det.sample(46, 3)            # 26 ticks after the end: outside W, entry expired
+    det.sample(46, 3)  # 26 ticks after the end: outside W, entry expired
     assert det.count == 1 and det.fired is None and det.pending == 0
     det.register_attempt(46, 50)
     for idx in range(47, 55):
         det.sample(idx, 4 if idx < 54 else 3)  # a different row does not count
     assert det.count == 2 and det.fired == 54
     with pytest.raises(ValueError):
-        det.sample(99, 3)        # non-consecutive tick index
+        det.sample(99, 3)  # non-consecutive tick index
 
 
 def test_recurrence_detector_no_row_no_entry():
@@ -281,11 +281,11 @@ def test_portfolio_gate_cone_vs_v2a():
     fams = [f for f, _ in plans]
     assert info["cone_used"] and info["cone"] > 0 and info["v2a"] == 24
     assert fams[:15] == ["direct"] + ["radial"] * 14
-    assert fams[15:15 + info["cone"]] == ["cone"] * info["cone"]
-    assert fams[15 + info["cone"]:] == ["v2a"] * 24
+    assert fams[15 : 15 + info["cone"]] == ["cone"] * info["cone"]
+    assert fams[15 + info["cone"] :] == ["v2a"] * 24
     # Every cone peel (the peel-slide plans' first waypoint) moves into the feasible
     # cone of both rows.
-    peels = [np.asarray(w[0]) - _P for _, w in plans[15:15 + info["cone"]]]
+    peels = [np.asarray(w[0]) - _P for _, w in plans[15 : 15 + info["cone"]]]
     peels = [d for d in peels if min(abs(np.linalg.norm(d) - a) for a in (0.08, 0.16)) < 1e-9]
     assert peels
     for d in peels:
@@ -317,8 +317,10 @@ def test_all_rejected_alarm_is_log_only(tmp_path):
     ticks = 300
     _, solver_off, step_off = _board_case(tmp_path, "board_sync")
     _, solver_on, step_on = _board_case(
-        tmp_path, "board_sync",
-        lambda s: s.configure_certified_bend_all_rejected_alarm(True, horizon=1.0))
+        tmp_path,
+        "board_sync",
+        lambda s: s.configure_certified_bend_all_rejected_alarm(True, horizon=1.0),
+    )
     off, _ = _trace(step_off, tcb._START_Q, ticks, snap_every=1)
     on, results = _trace(step_on, tcb._START_Q, ticks, snap_every=1)
     _assert_same(on, off)
@@ -332,8 +334,10 @@ def test_all_rejected_alarm_is_log_only(tmp_path):
 # --------------------------------------------------------- portfolio in the solver
 def test_portfolio_candidate_set_on_board(tmp_path):
     robot, solver, step = _board_case(
-        tmp_path, "board_sync",
-        lambda s: s.set_certified_bend_candidate_set(eik.CertifiedBendCandidateSet.PORTFOLIO))
+        tmp_path,
+        "board_sync",
+        lambda s: s.set_certified_bend_candidate_set(eik.CertifiedBendCandidateSet.PORTFOLIO),
+    )
     trace, results = _trace(step, tcb._START_Q, 300)
     committed = [r for r in results if r.certified_bend_certificate_ok]
     assert committed, "the portfolio should certify a bend around the board"
@@ -390,8 +394,12 @@ def test_escalation_valid_path_commits_and_reaches_goal(tmp_path):
     solver, esc = _escalation(tmp_path)
     opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
     q = tcb._START_Q.copy()
-    around = [(None, q), (np.array([0.36, 0.0, 0.15]), None),
-              (np.array([0.36, 0.0, -0.15]), None), (tcb._GOAL, None)]
+    around = [
+        (None, q),
+        (np.array([0.36, 0.0, 0.15]), None),
+        (np.array([0.36, 0.0, -0.15]), None),
+        (tcb._GOAL, None),
+    ]
     esc.telemetry = dict(trigger_tick=0, outcome="pending")
     esc.state = "planning"
     esc._plan_result = dict(overrun=False, path=around, plan_cpu=0.0)
@@ -432,7 +440,8 @@ def _trap_solver(tmp_path):
     solver.enable_velocity_limits(True)
     solver.add_frame_task("tool", "tool", eik.TaskType.FRAME_POSITION)
     solver.configure_collision_constraint(
-        min_distance=tcb._MIN_DISTANCE, include_pairs=list(robot.get_collision_pair_names()))
+        min_distance=tcb._MIN_DISTANCE, include_pairs=list(robot.get_collision_pair_names())
+    )
     return robot, solver
 
 
@@ -443,7 +452,8 @@ def test_detector_fires_in_trap_and_escalation_aborts_to_portfolio(tmp_path):
     solver.set_certified_bend_candidate_set(eik.CertifiedBendCandidateSet.PORTFOLIO)
     opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
     esc = esc_mod.WaypointEscalation(
-        solver, planner, "tool", "tool", esc_mod.WaypointEscalationConfig(mode="inline"))
+        solver, planner, "tool", "tool", esc_mod.WaypointEscalationConfig(mode="inline")
+    )
     q = tcb._START_Q.copy()
     counts = []
     for _ in range(120):

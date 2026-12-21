@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.25.0] - 2026-12-14
-
 ### Added
 
 - **Experimental, opt-in** CERTIFIED_BEND extensions, all off by default (defaults are
@@ -19,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (recurrence-triggered, budgeted, re-certified waypoint planner). See
   `docs/certified_bend_portfolio.md`; System 0 re-tare is a design note only
   (`docs/system0_retare_design_note.md`).
+
+## [0.25.0] - 2026-12-14
+
+### Added
+
 - **Experimental, opt-in** `TaskSolveMode.CERTIFIED_BEND` for `solve_position_step()`.
   `SCALE` remains the default and nothing enables the mode implicitly. When a frame
   task stalls at an obstacle, short rollouts of the real solver certify a bounded

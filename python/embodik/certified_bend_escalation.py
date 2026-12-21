@@ -260,7 +260,11 @@ def plan_waypoint_path(
     center = 0.5 * (x0 + goal)
     n_near = int(round(cfg.n_subgoals * cfg.near_goal_fraction))
     subs = [
-        _sample_ball(rng, goal, cfg.goal_radius) if i < n_near else _sample_ball(rng, center, radius)
+        (
+            _sample_ball(rng, goal, cfg.goal_radius)
+            if i < n_near
+            else _sample_ball(rng, center, radius)
+        )
         for i in range(cfg.n_subgoals)
     ]
     V = np.array([x0] + subs + [goal])
@@ -399,8 +403,10 @@ class WaypointEscalation:
             return self._execute_tick(q, goal_pose, options, tick)
 
         result = self.solver.solve_position_step(q, goal_pose, self.task_name, options)
-        if self.state == "idle" and not self.escalated and bool(
-            getattr(result, "certified_bend_recurrence_fired", False)
+        if (
+            self.state == "idle"
+            and not self.escalated
+            and bool(getattr(result, "certified_bend_recurrence_fired", False))
         ):
             self._launch(np.asarray(result.q_solution, dtype=float), goal_pose, options, tick)
         return result
