@@ -94,7 +94,7 @@ nav:
     - Solver Robustness & Recovery: solver_robustness.md
     - Certified Bend (experimental): certified_bend.md
     - "Certified Bend: Validation & Limitations": certified_bend_known_issues.md
-    - "Certified Bend: Portfolio & Escalation": certified_bend_portfolio.md
+    - "Certified Bend: Portfolio, Detector & Alarm": certified_bend_portfolio.md
     - "System 0 Re-tare (design note)": system0_retare_design_note.md
     - Acceleration Solver: acceleration_solver.md
     - Centroidal Stability: centroidal_stability.md

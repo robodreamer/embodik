@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bit-identical to before): `CertifiedBendCandidateSet.PORTFOLIO` (radial + contact-cone +
   v2a peel/slide/punch candidates), a recurrence detector
   (`configure_certified_bend_recurrence`, K=2 / W=0.5 s), a log-only all-rejected alarm
-  (`configure_certified_bend_all_rejected_alarm`) and `embodik.WaypointEscalation`
-  (recurrence-triggered, budgeted, re-certified waypoint planner). See
+  (`configure_certified_bend_all_rejected_alarm`). The core solver and
+  robot-model Python bindings release the GIL during C++ compute. See
   `docs/certified_bend_portfolio.md`; System 0 re-tare is a design note only
   (`docs/system0_retare_design_note.md`).
 

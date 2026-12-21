@@ -184,7 +184,7 @@ nominal margin and restores toward it. This affects every caller that sets
 `stall_recovery = True` (the default is `False`).
 
 Opt-in extensions (candidate portfolio, recurrence detector, log-only all-rejected
-alarm, waypoint escalation): see [Portfolio & Escalation](certified_bend_portfolio.md).
+alarm): see [Portfolio, Detector & Alarm](certified_bend_portfolio.md).
 
 Benchmark scripts: `scripts/benchmark_certified_bend.py` (Franka corner scenes),
 `scripts/benchmark_certified_bend_rt.py` (real-time configuration, Franka and RB-Y1).

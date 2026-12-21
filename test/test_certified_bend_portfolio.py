@@ -1,4 +1,4 @@
-"""Tests for the CERTIFIED_BEND portfolio / recurrence detector / alarm / escalation port.
+"""Tests for the CERTIFIED_BEND portfolio / recurrence detector / alarm port.
 
 See docs/certified_bend_portfolio.md. Every new flag defaults to the existing behaviour;
 test_defaults_reproduce_golden_traces pins that against traces recorded on the
@@ -15,7 +15,6 @@ import numpy as np
 import pytest
 
 import embodik as eik
-from embodik import certified_bend_escalation as esc_mod
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -346,87 +345,7 @@ def test_portfolio_candidate_set_on_board(tmp_path):
     assert tcb._tool_error(robot, np.asarray(trace["snaps"][-1][1])) < 2e-2
 
 
-# ------------------------------------------------------------------- escalation
-def _escalation(tmp_path, **cfg):
-    _, solver, _ = tcb._make_solver(tmp_path)
-    _, planner, _ = tcb._make_solver(tmp_path)
-    solver.configure_certified_bend_recurrence(True)
-    config = esc_mod.WaypointEscalationConfig(mode="inline", **cfg)
-    esc = esc_mod.WaypointEscalation(solver, planner, "tool", "tool", config)
-    esc._goal = tcb._GOAL.copy()  # the goal the tests drive toward (no reset on step)
-    return solver, esc
-
-
-def test_escalation_overrun_aborts_to_portfolio(tmp_path):
-    solver, esc = _escalation(tmp_path, cpu_budget=1e-9)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    q = tcb._START_Q.copy()
-    esc._launch(q, tcb._goal_pose(), opts, 0)
-    esc.tick = 1
-    r = esc.step(q, tcb._goal_pose(), opts)
-    assert esc.telemetry["overrun"] is True and esc.telemetry["outcome"] == "overrun"
-    assert esc.state == "done"
-    # Control continued through the portfolio (the CERTIFIED_BEND step) on that tick.
-    ref = solver.solve_position_step(q, tcb._goal_pose(), "tool", opts)
-    assert r.q_solution.shape == ref.q_solution.shape
-
-
-def test_escalation_recertification_abort(tmp_path):
-    """A path that was fine at the snapshot but crosses the board from the CURRENT
-    configuration fails commit-time re-certification and is not executed."""
-    solver, esc = _escalation(tmp_path)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    q = tcb._START_Q.copy()
-    goal = tcb._GOAL
-    straight_through = [(None, q), (np.array([0.7, 0.0, 0.0]), None), (goal, None)]
-    esc.telemetry = dict(trigger_tick=0, outcome="pending")
-    esc.state = "planning"
-    esc._plan_result = dict(overrun=False, path=straight_through, plan_cpu=0.0)
-    esc._commit_tick = 1
-    esc.tick = 1
-    esc.step(q, tcb._goal_pose(), opts)
-    assert esc.telemetry["reval_ok"] is False
-    assert esc.telemetry["outcome"] == "reval_fail" and esc.state == "done"
-    assert esc.telemetry["reval_fail_edge"] >= 0
-
-
-def test_escalation_valid_path_commits_and_reaches_goal(tmp_path):
-    solver, esc = _escalation(tmp_path)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    q = tcb._START_Q.copy()
-    around = [
-        (None, q),
-        (np.array([0.36, 0.0, 0.15]), None),
-        (np.array([0.36, 0.0, -0.15]), None),
-        (tcb._GOAL, None),
-    ]
-    esc.telemetry = dict(trigger_tick=0, outcome="pending")
-    esc.state = "planning"
-    esc._plan_result = dict(overrun=False, path=around, plan_cpu=0.0)
-    esc._commit_tick = 1
-    esc.tick = 1
-    for _ in range(400):
-        r = esc.step(q, tcb._goal_pose(), opts)
-        q = np.asarray(r.q_solution, dtype=float).copy()
-        if esc.state == "done":
-            break
-    assert esc.telemetry["reval_ok"] is True, esc.telemetry
-    assert esc.telemetry["outcome"] == "goal", esc.telemetry
-
-
-def test_escalation_waits_for_detector_flag(tmp_path):
-    solver, esc = _escalation(tmp_path)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    q = tcb._START_Q.copy()
-    for _ in range(20):
-        r = esc.step(q, tcb._goal_pose(), opts)
-        q = np.asarray(r.q_solution, dtype=float).copy()
-        if r.certified_bend_recurrence_fired:
-            break
-    if not solver.certified_bend_recurrence_fired():
-        assert not esc.escalated and esc.state == "idle"
-
-
+# ------------------------------------------------------ recurrence detector (trap)
 def _trap_solver(tmp_path):
     """Board stage whose x travel stays above the board: the goal is unreachable."""
     path = tcb._write_board_stage_urdf(tmp_path, x_lower=0.5)
@@ -445,204 +364,89 @@ def _trap_solver(tmp_path):
     return robot, solver
 
 
-def test_detector_fires_in_trap_and_escalation_aborts_to_portfolio(tmp_path):
-    _, solver = _trap_solver(tmp_path)
-    _, planner = _trap_solver(tmp_path)
-    solver.configure_certified_bend_recurrence(True)  # K=2, W=0.5 s
-    solver.set_certified_bend_candidate_set(eik.CertifiedBendCandidateSet.PORTFOLIO)
+def test_detector_fires_in_trap_without_changing_the_trajectory(tmp_path):
+    """On an unreachable goal the detector fires at the K-th recurrence, and turning it
+    on does not change the portfolio trajectory (observation only)."""
     opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    esc = esc_mod.WaypointEscalation(
-        solver, planner, "tool", "tool", esc_mod.WaypointEscalationConfig(mode="inline")
-    )
-    q = tcb._START_Q.copy()
-    counts = []
-    for _ in range(120):
-        r = esc.step(q, tcb._goal_pose(), opts)
-        q = np.asarray(r.q_solution, dtype=float).copy()
-        counts.append(r.certified_bend_recurrence_count)
-    assert solver.certified_bend_recurrence_fired()
+    traces = {}
+    for observe in (False, True):
+        _, solver = _trap_solver(tmp_path)
+        solver.set_certified_bend_candidate_set(eik.CertifiedBendCandidateSet.PORTFOLIO)
+        if observe:
+            solver.configure_certified_bend_recurrence(True)  # K=2, W=0.5 s
+        q = tcb._START_Q.copy()
+        qs, counts, fired_at = [], [], None
+        for k in range(120):
+            r = solver.solve_position_step(q, tcb._goal_pose(), "tool", opts)
+            q = np.asarray(r.q_solution, dtype=float).copy()
+            qs.append(q.copy())
+            counts.append(r.certified_bend_recurrence_count)
+            if fired_at is None and r.certified_bend_recurrence_fired:
+                fired_at = k
+        traces[observe] = (qs, counts, fired_at, solver.certified_bend_recurrence_fired())
+    qs_off, _, _, _ = traces[False]
+    qs_on, counts, fired_at, fired = traces[True]
+    assert fired and fired_at is not None
+    assert fired_at == next(i for i, c in enumerate(counts) if c >= 2)
     assert max(counts) >= 2 and counts == sorted(counts)
-    tele = esc.telemetry
-    assert tele["trigger_tick"] == next(i for i, c in enumerate(counts) if c >= 2)
-    assert tele["found"] is False and tele["outcome"] == "no_path"
-    assert esc.state == "done"  # one escalation per goal; control is the portfolio again
+    for a, b in zip(qs_off, qs_on):
+        np.testing.assert_array_equal(a, b)
 
 
-# ------------------------------------------- off-tick re-check (thread mode)
-def _thread_escalation_with_plan(tmp_path, path_points, **cfg):
-    """Thread-mode escalation parked in 'planning' with a finished plan injected."""
-    import threading
-
+# ------------------------------------------------------------- GIL release (threads)
+def _gil_solver(tmp_path):
     _, solver, _ = tcb._make_solver(tmp_path)
-    _, planner, _ = tcb._make_solver(tmp_path)
-    config = esc_mod.WaypointEscalationConfig(mode="thread", **cfg)
-    esc = esc_mod.WaypointEscalation(solver, planner, "tool", "tool", config)
-    esc._goal = tcb._GOAL.copy()
-    q = tcb._START_Q.copy()
-    esc.telemetry = dict(trigger_tick=0, outcome="pending")
-    esc.state = "planning"
-    esc._plan_result = dict(
-        overrun=False, path=[(None, q)] + [(p, None) for p in path_points], plan_cpu=0.0
-    )
-    esc._commit_tick = 1
-    esc.tick = 1
-    return solver, esc, threading
+    solver.set_certified_bend_candidate_set(eik.CertifiedBendCandidateSet.PORTFOLIO)
+    solver.configure_certified_bend_recurrence(True)
+    solver.configure_certified_bend_all_rejected_alarm(True)
+    return solver
 
 
-_AROUND = [
-    np.array([0.36, 0.0, 0.15]),
-    np.array([0.36, 0.0, -0.15]),
-    tcb._GOAL,
-]
-
-
-def test_thread_mode_recheck_runs_off_the_control_tick(tmp_path, monkeypatch):
-    solver, esc, threading = _thread_escalation_with_plan(tmp_path, _AROUND)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    pose = tcb._goal_pose()
-    gate = threading.Event()
-    real = esc_mod.revalidate_path
-    calls = []
-
-    def slow_revalidate(*args, **kwargs):
-        calls.append(threading.current_thread().name)
-        gate.wait(10.0)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(esc_mod, "revalidate_path", slow_revalidate)
-    q = tcb._START_Q.copy()
-    esc.step(q, pose, opts)  # starts the background re-check
-    assert esc.state == "revalidating"
-    # Control ticks keep returning while the re-check is blocked in the background,
-    # and they apply the portfolio step.
-    for _ in range(5):
-        r = esc.step(q, pose, opts)
-        assert esc.state == "revalidating"
-        ref = solver.solve_position_step(q, pose, "tool", opts)
-        np.testing.assert_allclose(r.q_solution, ref.q_solution, rtol=0, atol=1e-12)
-    gate.set()
-    esc._reval_thread.join(10.0)
-    esc.step(q, pose, opts)  # commit tick: drift 0 -> execute
-    assert calls == ["embodik-waypoint-revalidation"]
-    assert esc.telemetry["reval_ok"] is True, esc.telemetry
-    assert esc.telemetry["commit_drift"] == 0.0
-    assert esc.state == "executing"
-    for _ in range(400):
-        r = esc.step(q, pose, opts)
-        q = np.asarray(r.q_solution, dtype=float).copy()
-        if esc.state == "done":
-            break
-    assert esc.telemetry["outcome"] == "goal", esc.telemetry
-
-
-def test_thread_mode_small_drift_commits_without_bridge(tmp_path):
-    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    pose = tcb._goal_pose()
-    q = tcb._START_Q.copy()
-    esc.step(q, pose, opts)
-    assert esc.state == "revalidating"
-    esc._reval_thread.join(10.0)
-    tiny = q + np.array([5e-4, 0.0])  # within commit_drift_tol (1e-3)
-    esc.step(tiny, pose, opts)
-    assert esc.telemetry["reval_ok"] is True
-    assert esc.telemetry["bridge_attempted"] is False
-    assert esc.state == "executing"
-
-
-def test_thread_mode_moderate_drift_bridges_and_commits(tmp_path):
-    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    pose = tcb._goal_pose()
-    q = tcb._START_Q.copy()
-    esc.step(q, pose, opts)
-    assert esc.state == "revalidating"
-    esc._reval_thread.join(10.0)
-    moved = q + np.array([-0.05, 0.0])  # past commit_drift_tol, clear short bridge to q
-    esc.step(moved, pose, opts)
-    assert esc.telemetry["reval_ok"] is True
-    assert esc.telemetry["commit_drift"] > esc.config.commit_drift_tol
-    assert esc.telemetry["bridge_attempted"] is True
-    assert esc.telemetry["bridge_ok"] is True, esc.telemetry
-    assert esc.state == "executing"
-    cur = moved.copy()
-    for _ in range(400):
-        r = esc.step(cur, pose, opts)
-        cur = np.asarray(r.q_solution, dtype=float).copy()
-        if esc.state == "done":
-            break
-    assert esc.telemetry["outcome"] == "goal", esc.telemetry
-
-
-def test_thread_mode_blocked_bridge_aborts_to_portfolio(tmp_path):
-    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND, commit_bridge_max_drift=0.5)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    pose = tcb._goal_pose()
-    q = tcb._START_Q.copy()
-    esc.step(q, pose, opts)
-    assert esc.state == "revalidating"
-    esc._reval_thread.join(10.0)
-    # Place q on the opposite side of the board so the straight bridge crosses the obstacle.
-    across = np.array([0.7, -0.15])
-    esc.step(across, pose, opts)
-    assert esc.telemetry["reval_ok"] is True
-    assert esc.telemetry["bridge_attempted"] is True
-    assert esc.telemetry["bridge_ok"] is False
-    assert esc.telemetry["outcome"] == "commit_drift" and esc.state == "done"
-
-
-def test_thread_mode_excessive_drift_aborts_without_bridge(tmp_path):
-    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND, commit_bridge_max_drift=0.02)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    pose = tcb._goal_pose()
-    q = tcb._START_Q.copy()
-    esc.step(q, pose, opts)
-    assert esc.state == "revalidating"
-    esc._reval_thread.join(10.0)
-    moved = q + np.array([0.05, 0.0])  # exceeds commit_bridge_max_drift
-    esc.step(moved, pose, opts)
-    assert esc.telemetry["reval_ok"] is True
-    assert esc.telemetry["bridge_attempted"] is False
-    assert esc.telemetry["bridge_ok"] is False
-    assert esc.telemetry["outcome"] == "commit_drift" and esc.state == "done"
-
-
-def test_thread_mode_tight_loop_does_not_starve_revalidation(tmp_path):
+def test_gil_release_lets_independent_solvers_run_concurrently(tmp_path):
+    """Two independent KinematicsSolver instances (each with its own RobotModel) on two
+    Python threads run CERTIFIED_BEND steps concurrently. If the bindings held the GIL
+    during the C++ calls, the two threads would be serialized and take about as long as
+    both runs one after the other. With the GIL released, the concurrent run is clearly
+    shorter. The best of three attempts is used so that a busy CI runner does not make
+    the test flaky."""
+    import threading
     import time
 
-    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND)
     opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    pose = tcb._goal_pose()
-    q = tcb._START_Q.copy()
-    t0 = time.perf_counter()
-    esc.step(q, pose, opts)
-    assert esc.state == "revalidating"
-    ticks = 0
-    while esc.state == "revalidating" and (time.perf_counter() - t0) < 5.0:
-        esc.step(q, pose, opts)
-        ticks += 1
-    elapsed = time.perf_counter() - t0
-    assert esc.state != "revalidating", f"revalidation starved after {ticks} ticks / {elapsed:.2f}s"
-    assert esc.telemetry["reval_ok"] is True
-    assert esc.telemetry["reval_wall"] < 0.2, esc.telemetry
+    goal = tcb._goal_pose()
 
+    def run(solver, n):
+        q = tcb._START_Q.copy()
+        for _ in range(n):
+            r = solver.solve_position_step(q, goal, "tool", opts)
+            q = np.asarray(r.q_solution, dtype=float).copy()
+        return q
 
-def test_thread_mode_recheck_failure_aborts_to_portfolio(tmp_path):
-    solver, esc, _ = _thread_escalation_with_plan(tmp_path, [np.array([0.7, 0.0, 0.0]), tcb._GOAL])
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    q = tcb._START_Q.copy()
-    esc.step(q, tcb._goal_pose(), opts)
-    esc._reval_thread.join(10.0)
-    esc.step(q, tcb._goal_pose(), opts)
-    assert esc.telemetry["reval_ok"] is False
-    assert esc.telemetry["outcome"] == "reval_fail" and esc.state == "done"
+    def timed(fn):
+        t0 = time.perf_counter()
+        fn()
+        return time.perf_counter() - t0
 
+    n = 150
+    a, b = _gil_solver(tmp_path), _gil_solver(tmp_path)
+    run(a, 5)  # warm up
+    run(b, 5)
+    ratios = []
+    for _ in range(3):
+        single = timed(lambda: run(a, n)) + timed(lambda: run(b, n))
 
-def test_thread_mode_recheck_overrun_aborts_to_portfolio(tmp_path):
-    solver, esc, _ = _thread_escalation_with_plan(tmp_path, _AROUND, revalidation_budget=1e-9)
-    opts = tcb._options(eik.TaskSolveMode.CERTIFIED_BEND)
-    q = tcb._START_Q.copy()
-    esc.step(q, tcb._goal_pose(), opts)
-    esc._reval_thread.join(10.0)
-    esc.step(q, tcb._goal_pose(), opts)
-    assert esc.telemetry["outcome"] == "reval_overrun" and esc.state == "done"
+        def concurrent():
+            start = threading.Barrier(3)
+            threads = [
+                threading.Thread(target=lambda s=s: (start.wait(), run(s, n))) for s in (a, b)
+            ]
+            for t in threads:
+                t.start()
+            start.wait()
+            t0 = time.perf_counter()
+            for t in threads:
+                t.join()
+            return time.perf_counter() - t0
+
+        ratios.append(concurrent() / single)
+    assert min(ratios) < 0.85, f"concurrent / serialized time ratios: {ratios}"

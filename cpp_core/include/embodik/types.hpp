@@ -801,7 +801,7 @@ struct PositionIKResult : public VelocitySolverResult {
   /// Recurrence detector: recurrences counted toward the current goal.
   int certified_bend_recurrence_count = 0;
   /// Recurrence detector fired toward the current goal (latched until the
-  /// goal changes). The only intended escalation trigger.
+  /// goal changes). Intended as a trigger for a future escalation layer.
   bool certified_bend_recurrence_fired = false;
   /// LOG-ONLY alarm: on the commit step, every tested certified candidate
   /// failed the hand-back test. Never changes the committed plan.

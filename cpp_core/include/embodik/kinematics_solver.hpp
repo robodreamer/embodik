@@ -1120,7 +1120,7 @@ public:
   /// is engaged again within 'window' seconds after the attempt ends, 'k'
   /// times toward the same goal. Rows are sampled every 'sample_every' steps.
   /// Observation only: it never changes the step; it is reported in
-  /// PositionIKResult::certified_bend_recurrence_* for an escalation layer.
+  /// PositionIKResult::certified_bend_recurrence_*.
   void configure_certified_bend_recurrence(bool enable, int k = 2,
                                            double window = 0.5,
                                            int sample_every = 5,
@@ -1144,7 +1144,7 @@ public:
   int certified_bend_alarm_count() const;
 
   /// Stop an executing bend and drop a pending search without touching the
-  /// consumed budget or the recurrence detector (used when an escalation
+  /// consumed budget or the recurrence detector (for use when an external
   /// layer takes over).
   void interrupt_certified_bend();
 

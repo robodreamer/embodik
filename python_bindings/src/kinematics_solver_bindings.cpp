@@ -951,7 +951,7 @@ void bind_kinematics_solver(nb::module_ &m) {
       .def("certified_bend_alarm_count", &KinematicsSolver::certified_bend_alarm_count)
       .def("interrupt_certified_bend", &KinematicsSolver::interrupt_certified_bend,
            "Cancel a pending search and drop the active bend, keeping the "
-           "consumed budget (used by an escalation layer at commit).")
+           "consumed budget.")
 
       // CoM support-polygon constraint
       .def(
