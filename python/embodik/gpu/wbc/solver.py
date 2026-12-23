@@ -9,6 +9,8 @@ import warnings
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from .contracts import normalize_frame_reference_names
+
 FI_FUNCTION_NAMES = (
     "fn_fi_pesns_velocity_solve_panda_6",
     "fn_fi_pesns_velocity_solve",
@@ -443,8 +445,11 @@ class GpuWbcMultiFrameSolver:
     Targets are position plus a WXYZ quaternion. Posture and locked indices
     refer to source model velocities; torso excluded indices refer to compact
     active columns. ``frame_task_dimensions`` describes each frame (3 or 6
-    rows); ``task_dimensions`` retains its legacy meaning as the generated FI
-    artifact's task layout.
+    rows); ``frame_reference_names`` and ``secondary_frame_reference_names``
+    optionally specify a per-frame reference frame (defaulting to ``None`` for
+    base-frame targets, matching ``KinematicsSolver.add_relative_frame_task``
+    when set); ``task_dimensions`` retains its legacy meaning as the generated
+    FI artifact's task layout.
     """
 
     WORLD_STATUS_SUCCESS = 0
@@ -478,6 +483,7 @@ class GpuWbcMultiFrameSolver:
         solver_backend: str = "fi_pesns",
         cusolver_specialized_outputs_enabled: bool = True,
         cusolver_reuse_locked_primary_inverse_enabled: bool = False,
+        frame_reference_names: tuple[str | None, ...] | None = None,
         frame_task_dimensions: tuple[int, ...] | None = None,
         frame_contact_constraints: tuple[bool, ...] | None = None,
         frame_position_gains: tuple[float, ...] | None = None,
@@ -532,6 +538,7 @@ class GpuWbcMultiFrameSolver:
         posture_gain: float = 1.0,
         posture_rank_tolerance: float = 1e-6,
         secondary_frame_names: tuple[str, ...] = (),
+        secondary_frame_reference_names: tuple[str | None, ...] | None = None,
         secondary_frame_task_dimensions: tuple[int, ...] = (),
         secondary_frame_target_poses_wxyz: tuple[tuple[float, ...], ...] = (),
         secondary_frame_position_gains: tuple[float, ...] = (),
@@ -657,6 +664,23 @@ class GpuWbcMultiFrameSolver:
         self.batch_size = batch_size
         self._compact_publication_scalars = COMPACT_PUBLICATION_SCALARS
         self.frames = tuple(frames)
+        available_frames = (
+            {str(name) for name in robot.get_frame_names()}
+            if hasattr(robot, "get_frame_names")
+            else None
+        )
+        self.frame_reference_names = normalize_frame_reference_names(
+            frame_reference_names,
+            target_frames=self.frames,
+            label="frame_reference_names",
+            available_frames=available_frames,
+        )
+        self.secondary_frame_reference_names = normalize_frame_reference_names(
+            secondary_frame_reference_names,
+            target_frames=tuple(secondary_frame_names),
+            label="secondary_frame_reference_names",
+            available_frames=available_frames,
+        )
         self.active_joint_names = tuple(active_joint_names)
         self.active_configuration_indices = tuple(
             int(robot.get_joint_config_index(name)) for name in active_joint_names
@@ -673,6 +697,7 @@ class GpuWbcMultiFrameSolver:
             cache_dir.expanduser().resolve(),
             robot_spec=params.robot_spec,
             frames=self.frames,
+            frame_reference_names=self.frame_reference_names,
             frame_task_dimensions=frame_task_dimensions,
             frame_contact_constraints=frame_contact_constraints,
             frame_position_gains=frame_position_gains,
@@ -693,6 +718,7 @@ class GpuWbcMultiFrameSolver:
             posture_gain=posture_gain,
             posture_rank_tolerance=posture_rank_tolerance,
             secondary_frame_names=secondary_frame_names,
+            secondary_frame_reference_names=self.secondary_frame_reference_names,
             secondary_frame_task_dimensions=secondary_frame_task_dimensions,
             secondary_frame_target_poses_wxyz=secondary_frame_target_poses_wxyz,
             secondary_frame_position_gains=secondary_frame_position_gains,
@@ -1017,6 +1043,7 @@ class GpuWbcFloatingMultiFrameSolver:
         robot_name: str,
         frames: tuple[str, ...],
         frame_task_dimensions: tuple[int, ...],
+        frame_reference_names: tuple[str | None, ...] | None = None,
         frame_contact_constraints: tuple[bool, ...] | None = None,
         frame_position_gains: tuple[float, ...],
         frame_orientation_gains: tuple[float, ...],
@@ -1089,6 +1116,7 @@ class GpuWbcFloatingMultiFrameSolver:
         posture_gain: float = 1.0,
         posture_rank_tolerance: float = 1e-6,
         secondary_frame_names: tuple[str, ...] = (),
+        secondary_frame_reference_names: tuple[str | None, ...] | None = None,
         secondary_frame_task_dimensions: tuple[int, ...] = (),
         secondary_frame_target_poses_wxyz: tuple[tuple[float, ...], ...] = (),
         secondary_frame_position_gains: tuple[float, ...] = (),
@@ -1164,6 +1192,23 @@ class GpuWbcFloatingMultiFrameSolver:
         self.collision_clear_state_fast_path_enabled = bool(collision_clear_state_fast_path_enabled)
         self._compact_publication_scalars = COMPACT_PUBLICATION_SCALARS
         self.frames = tuple(frames)
+        available_frames = (
+            {str(name) for name in robot.get_frame_names()}
+            if hasattr(robot, "get_frame_names")
+            else None
+        )
+        self.frame_reference_names = normalize_frame_reference_names(
+            frame_reference_names,
+            target_frames=self.frames,
+            label="frame_reference_names",
+            available_frames=available_frames,
+        )
+        self.secondary_frame_reference_names = normalize_frame_reference_names(
+            secondary_frame_reference_names,
+            target_frames=tuple(secondary_frame_names),
+            label="secondary_frame_reference_names",
+            available_frames=available_frames,
+        )
         self.configuration_dim = int(robot.nq)
         self.velocity_dim = len(active_velocity_indices)
         self.active_velocity_indices = tuple(int(v) for v in active_velocity_indices)
@@ -1176,6 +1221,7 @@ class GpuWbcFloatingMultiFrameSolver:
             cache_dir.expanduser().resolve(),
             robot_spec=params.robot_spec,
             frames=self.frames,
+            frame_reference_names=self.frame_reference_names,
             frame_task_dimensions=tuple(frame_task_dimensions),
             frame_contact_constraints=frame_contact_constraints,
             frame_position_gains=tuple(frame_position_gains),
@@ -1268,6 +1314,7 @@ class GpuWbcFloatingMultiFrameSolver:
             posture_gain=posture_gain,
             posture_rank_tolerance=posture_rank_tolerance,
             secondary_frame_names=secondary_frame_names,
+            secondary_frame_reference_names=self.secondary_frame_reference_names,
             secondary_frame_task_dimensions=secondary_frame_task_dimensions,
             secondary_frame_target_poses_wxyz=secondary_frame_target_poses_wxyz,
             secondary_frame_position_gains=secondary_frame_position_gains,

@@ -10,8 +10,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from ..contracts import RobotSolveSpec
-from ._pose_math import _clamp_norm, _orientation_error
+from ..contracts import RobotSolveSpec, normalize_frame_reference_names
+from ._pose_math import (
+    _clamp_norm,
+    _orientation_error,
+    _relative_pose_and_jacobian,
+    _relative_pose_xyzw,
+)
 from .capture_gc import suspend_capture_gc
 from .cusadi_sm120 import StrictCusadiFunction
 from .gpu_constraints import (
@@ -683,6 +688,7 @@ class DeviceResidentMultiFramePoseSolver:
         *,
         robot_spec: RobotSolveSpec,
         frames: tuple[str, ...],
+        frame_reference_names: tuple[str | None, ...] | None = None,
         frame_task_dimensions: tuple[int, ...] | None = None,
         frame_contact_constraints: tuple[bool, ...] | None = None,
         frame_position_gains: tuple[float, ...] | None = None,
@@ -743,6 +749,7 @@ class DeviceResidentMultiFramePoseSolver:
         posture_rank_tolerance: float = 1.0e-6,
         posture_priority: int = 1,
         secondary_frame_names: tuple[str, ...] = (),
+        secondary_frame_reference_names: tuple[str | None, ...] | None = None,
         secondary_frame_task_dimensions: tuple[int, ...] = (),
         secondary_frame_target_poses_wxyz: tuple[tuple[float, ...], ...] = (),
         secondary_frame_position_gains: tuple[float, ...] = (),
@@ -759,6 +766,11 @@ class DeviceResidentMultiFramePoseSolver:
         self.batch_size = batch_size
         self.frames = tuple(frames)
         self.frame_count = len(self.frames)
+        self.frame_reference_names = normalize_frame_reference_names(
+            frame_reference_names,
+            target_frames=self.frames,
+            label="frame_reference_names",
+        )
         self.frame_task_dimensions = (
             (6,) * self.frame_count
             if frame_task_dimensions is None
@@ -858,6 +870,11 @@ class DeviceResidentMultiFramePoseSolver:
             orientation_gains=secondary_frame_orientation_gains,
             weights=secondary_frame_weights,
         )
+        self.secondary_frame_reference_names = normalize_frame_reference_names(
+            secondary_frame_reference_names,
+            target_frames=tuple(secondary_frame_names),
+            label="secondary_frame_reference_names",
+        )
         self.secondary_task_enabled = (
             self.posture_task_enabled or self.secondary_frame_tasks_enabled
         )
@@ -882,13 +899,33 @@ class DeviceResidentMultiFramePoseSolver:
         for secondary_frame in secondary_frame_names:
             if secondary_frame not in self._kinematics_frames:
                 self._kinematics_frames += (secondary_frame,)
+        for ref_frame in (
+            *self.frame_reference_names,
+            *self.secondary_frame_reference_names,
+        ):
+            if ref_frame is not None and ref_frame not in self._kinematics_frames:
+                self._kinematics_frames += (ref_frame,)
         self._torso_frame_index = (
             self._kinematics_frames.index(torso_frame_name)
             if self.torso_constraint_enabled
             else None
         )
+        self._primary_reference_indices = tuple(
+            None if ref is None else self._kinematics_frames.index(ref)
+            for ref in self.frame_reference_names
+        )
+        self._has_primary_relative_frames = any(
+            ref_index is not None for ref_index in self._primary_reference_indices
+        )
         self._secondary_frame_indices = tuple(
             self._kinematics_frames.index(frame) for frame in secondary_frame_names
+        )
+        self._secondary_reference_indices = tuple(
+            None if ref is None else self._kinematics_frames.index(ref)
+            for ref in self.secondary_frame_reference_names
+        )
+        self._has_secondary_relative_frames = any(
+            ref_index is not None for ref_index in self._secondary_reference_indices
         )
         kinematics_spec = replace(robot_spec, task_frames=self._kinematics_frames)
 
@@ -2716,10 +2753,31 @@ class DeviceResidentMultiFramePoseSolver:
         shaped_jacobian = jacobian.reshape(
             self.batch_size, len(self._kinematics_frames), 6, self.velocity_dim
         )
-        primary_pose = pose[:, : self.frame_count]
-        primary_jacobian = shaped_jacobian[:, : self.frame_count].reshape(
-            self.batch_size, self.frame_count * 6, self.velocity_dim
-        )
+        if getattr(self, "_has_primary_relative_frames", False):
+            pose_slices = []
+            jacobian_slices = []
+            for frame_index, ref_index in enumerate(self._primary_reference_indices):
+                if ref_index is None:
+                    pose_slices.append(pose[:, frame_index])
+                    jacobian_slices.append(shaped_jacobian[:, frame_index])
+                else:
+                    rel_pose, rel_jac = _relative_pose_and_jacobian(
+                        pose[:, ref_index],
+                        pose[:, frame_index],
+                        shaped_jacobian[:, ref_index],
+                        shaped_jacobian[:, frame_index],
+                    )
+                    pose_slices.append(rel_pose)
+                    jacobian_slices.append(rel_jac)
+            primary_pose = self.torch.stack(pose_slices, dim=1)
+            primary_jacobian = self.torch.stack(jacobian_slices, dim=1).reshape(
+                self.batch_size, self.frame_count * 6, self.velocity_dim
+            )
+        else:
+            primary_pose = pose[:, : self.frame_count]
+            primary_jacobian = shaped_jacobian[:, : self.frame_count].reshape(
+                self.batch_size, self.frame_count * 6, self.velocity_dim
+            )
         if self._torso_frame_index is None:
             return primary_pose, primary_jacobian, None, None
         return (
@@ -2732,7 +2790,15 @@ class DeviceResidentMultiFramePoseSolver:
     def _primary_pose(self, pose: Any) -> Any:
         if pose.ndim == 2:
             pose = pose[:, None, :]
-        return pose[:, : self.frame_count]
+        if not getattr(self, "_has_primary_relative_frames", False):
+            return pose[:, : self.frame_count]
+        pose_slices = []
+        for frame_index, ref_index in enumerate(self._primary_reference_indices):
+            if ref_index is None:
+                pose_slices.append(pose[:, frame_index])
+            else:
+                pose_slices.append(_relative_pose_xyzw(pose[:, ref_index], pose[:, frame_index]))
+        return self.torch.stack(pose_slices, dim=1)
 
     def set_posture_target(self, target_configuration: Any) -> None:
         """Update the device-resident posture bias without changing solver shape."""
@@ -2997,8 +3063,21 @@ class DeviceResidentMultiFramePoseSolver:
                 6,
                 self.velocity_dim,
             )
+            secondary_ref_indices = getattr(self, "_secondary_reference_indices", None)
             for task_index, frame_index in enumerate(self._secondary_frame_indices):
-                pose = full_pose[:, frame_index]
+                ref_index = (
+                    None if secondary_ref_indices is None else secondary_ref_indices[task_index]
+                )
+                if ref_index is None:
+                    pose = full_pose[:, frame_index]
+                    task_jacobian = shaped_jacobian[:, frame_index]
+                else:
+                    pose, task_jacobian = _relative_pose_and_jacobian(
+                        full_pose[:, ref_index],
+                        full_pose[:, frame_index],
+                        shaped_jacobian[:, ref_index],
+                        shaped_jacobian[:, frame_index],
+                    )
                 target = self._secondary_frame_targets[task_index].expand(self.batch_size, -1)
                 linear = _clamp_norm(
                     (target[:, :3] - pose[:, :3])
@@ -3021,7 +3100,7 @@ class DeviceResidentMultiFramePoseSolver:
                     chunks = chunks[1:]
                     row_start = 3
                 goals.append(torch.cat(chunks, dim=-1) * weight)
-                jacobians.append(shaped_jacobian[:, frame_index, row_start:dimension] * weight)
+                jacobians.append(task_jacobian[:, row_start:dimension] * weight)
         if getattr(self, "centroidal_momentum_task_enabled", False):
             if centroidal_ag is None:
                 raise RuntimeError("centroidal momentum task requires centroidal state")

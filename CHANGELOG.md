@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional per-frame reference-frame support (`frame_reference_names` and
+  `secondary_frame_reference_names`, defaulting to `None`) in `GpuWbcMultiFrameSolver`,
+  `GpuWbcFloatingMultiFrameSolver`, and `DeviceResidentMultiFramePoseSolver`, matching
+  CPU `KinematicsSolver.add_relative_frame_task` pose-error and relative-Jacobian
+  conventions (`T_ref^{-1} * T_target`).
+
 - **Experimental, opt-in** CERTIFIED_BEND extensions, all off by default (defaults are
   bit-identical to before): `CertifiedBendCandidateSet.PORTFOLIO` (radial + contact-cone +
   v2a peel/slide/punch candidates), a recurrence detector

@@ -832,3 +832,32 @@ class WbcBatchResult:
             timing=TimingBreakdown.from_dict(value["timing"]),
             provenance=ResultProvenance.from_dict(value["provenance"]),
         )
+
+
+def normalize_frame_reference_names(
+    reference_names: Iterable[str | None] | None,
+    *,
+    target_frames: tuple[str, ...],
+    label: str,
+    available_frames: set[str] | None = None,
+) -> tuple[str | None, ...]:
+    """Validate optional per-frame reference names against ordered target frames."""
+
+    if reference_names is None:
+        return (None,) * len(target_frames)
+    refs = tuple(reference_names)
+    if len(refs) != len(target_frames):
+        raise ValueError(
+            f"{label} must have the same length as target frames ({len(target_frames)}), "
+            f"got {len(refs)}"
+        )
+    for target, ref in zip(target_frames, refs):
+        if ref is None:
+            continue
+        if not isinstance(ref, str) or not ref:
+            raise ValueError(f"{label} entries must be nonempty frame names or None")
+        if ref == target:
+            raise ValueError(f"{label} entry for frame '{target}' cannot equal the target frame")
+        if available_frames is not None and ref not in available_frames:
+            raise ValueError(f"{label} contains unknown frame '{ref}'")
+    return refs
