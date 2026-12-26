@@ -50,6 +50,13 @@ Native spatial transform helpers (no SciPy dependency):
 
 See the [Transforms](transforms.md) page for full API.
 
+## Convenience API
+
+::: embodik.easy
+    options:
+      show_root_heading: true
+      show_root_toc_entry: true
+
 ## Utilities
 
 ::: embodik.utils

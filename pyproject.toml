@@ -88,6 +88,10 @@ mjviser = [
 teleop = [
     "xvisio>=0.3.1",
 ]
+# Optional robot_descriptions loader used by embodik.load_robot("panda_description").
+descriptions = [
+    "robot_descriptions>=1.0.0",
+]
 # GPU acceleration via CusADi (requires CUDA + manual cusadi installation)
 gpu = [
     "casadi>=3.6.0",

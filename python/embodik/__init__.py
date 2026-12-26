@@ -57,6 +57,19 @@ from .utils import (
     r2q,
 )
 
+# Additive convenience layer over RobotModel / KinematicsSolver.
+IK = None
+StepResult = None
+load_robot = None
+pose = None
+try:
+    from .easy import IK, StepResult, load_robot, pose
+except ImportError:
+    IK = None
+    StepResult = None
+    load_robot = None
+    pose = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False
@@ -233,6 +246,11 @@ __all__ = [
     "PositionIKResult",
     "PositionStepCollisionCandidate",
     "get_solver_status_hint",
+    # Convenience layer
+    "IK",
+    "StepResult",
+    "load_robot",
+    "pose",
     # Python utilities
     "get_pose_error_vector",
     "r2q",

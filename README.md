@@ -36,6 +36,20 @@ https://robodreamer.github.io/embodik/
 
 ## 🚀 Quick Start
 
+Ten-line convenience API (optional `robot_descriptions` extra for named models):
+
+```python
+import embodik
+robot = embodik.load_robot("path/to/robot.urdf")  # or "panda_description"
+q = robot.home_configuration()
+ik = embodik.IK(robot, dt=0.01).frame("ee", "tool").posture()
+target = embodik.pose(robot.get_frame_pose("tool"))
+target[2, 3] += 0.02
+for _ in range(50):
+    result = ik.step(q, {"ee": target})
+    q = result.q  # unchanged when the solver status is not accepted
+```
+
 Fastest path for most users is the wheel-only PyPI install inside a virtual
 environment:
 

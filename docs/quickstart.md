@@ -19,6 +19,25 @@ From a repository clone:
 pixi run python examples/01_basic_ik_simple.py
 ```
 
+## Convenience API
+
+`embodik.IK`, `embodik.load_robot`, and `embodik.pose` are an additive Python
+layer over `RobotModel` and `KinematicsSolver`. Named description loads need
+the optional `robot_descriptions` package (`pip install robot_descriptions` or
+`pip install embodik[descriptions]`).
+
+```python
+import embodik
+
+robot = embodik.load_robot("path/to/robot.urdf")
+q = robot.neutral_configuration()
+ik = embodik.IK(robot, dt=0.01).frame("ee", "tool").posture()
+result = ik.step(q, {"ee": embodik.pose(robot.get_frame_pose("tool"))})
+q = result.q
+```
+
+The raw registered-task API below remains the stable solver surface.
+
 ## Current IK API Pattern
 
 EmbodiK examples use registered tasks on a `KinematicsSolver`; they do not

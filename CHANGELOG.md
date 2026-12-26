@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Additive convenience layer `embodik.easy` with top-level `embodik.IK`,
+  `embodik.load_robot`, and `embodik.pose`. `load_robot` accepts a URDF path or
+  an optional `robot_descriptions` name, `IK` is a fluent wrapper around
+  `KinematicsSolver`, and `pose` packs Viser controls, `SE3`/`Rt`, 4x4 matrices,
+  and `(position, wxyz)` targets. Existing solver classes and defaults are
+  unchanged.
+
 - Optional per-frame reference-frame support (`frame_reference_names` and
   `secondary_frame_reference_names`, defaulting to `None`) in `GpuWbcMultiFrameSolver`,
   `GpuWbcFloatingMultiFrameSolver`, and `DeviceResidentMultiFramePoseSolver`, matching

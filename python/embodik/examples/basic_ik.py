@@ -1,11 +1,64 @@
 """Basic IK example for embodiK.
 
-This is a minimal example demonstrating basic inverse kinematics solving.
+Runs a short headless IK loop with the convenience API. For the interactive
+Viser demo, use ``examples/01_basic_ik_simple.py``.
 """
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
 
 import numpy as np
 
 import embodik
+
+_TWO_LINK_URDF = """<?xml version="1.0"?>
+<robot name="two_link">
+  <link name="base_link">
+    <inertial>
+      <mass value="1.0"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/>
+    </inertial>
+  </link>
+  <link name="link1">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0.05"/>
+      <inertia ixx="0.1" ixy="0" ixz="0" iyy="0.1" iyz="0" izz="0.1"/>
+    </inertial>
+  </link>
+  <joint name="joint1" type="revolute">
+    <parent link="base_link"/>
+    <child link="link1"/>
+    <origin xyz="0 0 0.1"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.14" upper="3.14" effort="100" velocity="100"/>
+  </joint>
+  <link name="end_effector">
+    <inertial>
+      <mass value="0.2"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+  </link>
+  <joint name="joint2" type="revolute">
+    <parent link="link1"/>
+    <child link="end_effector"/>
+    <origin xyz="0.2 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.14" upper="3.14" effort="100" velocity="100"/>
+  </joint>
+</robot>
+"""
+
+
+def _write_demo_urdf() -> Path:
+    handle = tempfile.NamedTemporaryFile(mode="w", suffix=".urdf", delete=False)
+    handle.write(_TWO_LINK_URDF)
+    handle.close()
+    return Path(handle.name)
 
 
 def basic_ik_example():
@@ -14,43 +67,40 @@ def basic_ik_example():
     print("embodiK Basic IK Example")
     print("=" * 60)
 
-    # Load robot model (requires URDF file)
-    # For this example, we'll use a simple demonstration
+    urdf_path = _write_demo_urdf()
     try:
-        # Try to load a robot model
-        # In a real scenario, you would provide a path to a URDF file
-        print("\nNote: This example requires a URDF file.")
-        print("To run a complete example, use:")
+        robot = embodik.load_robot(urdf_path)
+        q = np.array([0.0, -0.6], dtype=float)
+        q_goal = np.array([0.2, -0.4], dtype=float)
+        robot.update_configuration(q_goal)
+        target = embodik.pose(robot.get_frame_pose("end_effector"))
+        robot.update_configuration(q)
+
+        ik = (
+            embodik.IK(robot, dt=0.05)
+            .frame("ee", "end_effector", position_gain=20.0, orientation_gain=10.0)
+            .posture(q_ref=q_goal)
+        )
+
+        result = None
+        for _ in range(80):
+            result = ik.step(q, {"ee": target, "posture": q_goal})
+            q = result.q
+            robot.update_configuration(q)
+            error = np.linalg.norm(robot.get_frame_pose("end_effector").translation - target[:3, 3])
+            if error < 1e-3:
+                break
+
+        reached = robot.get_frame_pose("end_effector").translation
+        print(f"\nFinal status: {None if result is None else result.status}")
+        print(f"Accepted: {None if result is None else result.accepted}")
+        print(f"End-effector position: {np.array2string(np.asarray(reached), precision=4)}")
+        print(f"Configuration: {np.array2string(q, precision=4)}")
+        print("\nFor the interactive Viser demo, run:")
         print("  python examples/01_basic_ik_simple.py")
-        print("\nThis demonstrates the basic API structure:")
-
-        # Example API usage (conceptual)
-        print("\n1. Create robot model:")
-        print("   model = embodik.RobotModel.from_urdf('path/to/robot.urdf')")
-
-        print("\n2. Create kinematics solver:")
-        print("   solver = embodik.KinematicsSolver(model)")
-
-        print("\n3. Solve position IK:")
-        print("   target_pose = np.eye(4)  # 4x4 transformation matrix")
-        print("   result = solver.solve_position_ik(")
-        print("       target_pose=target_pose,")
-        print("       initial_q=np.zeros(model.nq)")
-        print("   )")
-
-        print("\n4. Check result:")
-        print("   if result.status == embodik.SolverStatus.SUCCESS:")
-        print("       print(f'Solution: {result.solution}')")
-
-        print("\n" + "=" * 60)
-        print("For a complete working example, see:")
-        print("  examples/01_basic_ik_simple.py")
         print("=" * 60)
-
-    except Exception as e:
-        print(f"Error: {e}")
-        print("\nThis is a demonstration. For a complete example,")
-        print("see examples/01_basic_ik_simple.py")
+    finally:
+        urdf_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
