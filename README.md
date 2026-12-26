@@ -154,12 +154,29 @@ experimental APIs and unqualified recovery and real-time behavior.
 - 🤖 Native Pinocchio-backed robot model utilities exposed through EmbodiK bindings.
 - 👁️ Optional Viser visualization for interactive IK demos.
 - ⚡ Model-derived Newton/Warp GPU WBC with device-resident multi-world state, CUDA graph execution, collision constraints, task priority, posture, torso, and centroidal features.
+- 🛡️ Experimental, CPU-only `TaskSolveMode.CERTIFIED_BEND` for `solve_position_step()`, with an opt-in candidate portfolio, recurrence detector, and log-only all-rejected alarm (all off by default). The C++ solver and robot-model bindings release the GIL during compute.
+
+## 🛡️ Certified Bend (experimental)
+
+`TaskSolveMode.CERTIFIED_BEND` is an experimental, CPU-only, opt-in
+`solve_position_step()` mode. `SCALE` remains the default, and nothing enables
+the new mode implicitly. Optional extensions — a candidate portfolio
+(`CertifiedBendCandidateSet.PORTFOLIO`), a recurrence detector
+(`configure_certified_bend_recurrence`), and a log-only all-rejected alarm
+(`configure_certified_bend_all_rejected_alarm`) — are experimental and off by
+default. With those flags at their defaults the solver matches the previous
+`CERTIFIED_BEND` behavior. Independently of those flags, the core solver and
+robot-model Python bindings release the GIL during C++ compute. See
+[Certified Bend](https://robodreamer.github.io/embodik/certified_bend/) and
+[Portfolio, Detector & Alarm](https://robodreamer.github.io/embodik/certified_bend_portfolio/).
 
 ## 📚 Documentation
 
 - [Installation](https://robodreamer.github.io/embodik/installation/) - platform setup, source builds, and troubleshooting.
 - [Quickstart](https://robodreamer.github.io/embodik/quickstart/) - first IK calls and solver concepts.
 - [Acceleration Solver](https://robodreamer.github.io/embodik/acceleration_solver/) - fixed-base scope, state-box semantics, and collision certification boundaries.
+- [Certified Bend](https://robodreamer.github.io/embodik/certified_bend/) - experimental, opt-in stall detours for `solve_position_step()`.
+- [Certified Bend portfolio](https://robodreamer.github.io/embodik/certified_bend_portfolio/) - experimental, opt-in candidate portfolio, recurrence detector, and log-only alarm (off by default), plus GIL release in the C++ bindings.
 - [Working with Transforms](https://robodreamer.github.io/embodik/transforms/) - transform helpers and SE(3) operations.
 - [Examples](https://robodreamer.github.io/embodik/examples/) - public scripts and development-only demos.
 - [API Reference](https://robodreamer.github.io/embodik/api/) - Python API generated from docstrings.

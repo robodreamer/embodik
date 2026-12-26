@@ -228,6 +228,50 @@ is the full configuration, shaped `[batch_size, robot.nq]`, not an active-joint
 slice. The first solve for a new model or shape compiles Newton and Warp
 kernels, so exclude it from latency measurements.
 
+### Per-frame reference frames
+
+`GpuWbcMultiFrameSolver` and `GpuWbcFloatingMultiFrameSolver` accept optional
+per-frame reference names on the constructor and through `from_robot()`:
+
+| Parameter | Type | Default | Length |
+| --- | --- | --- | --- |
+| `frame_reference_names` | `tuple[str \| None, ...] \| None` | `None` | one entry per name in `frames` |
+| `secondary_frame_reference_names` | `tuple[str \| None, ...] \| None` | `None` | one entry per name in `secondary_frame_names` |
+
+The runtime class `DeviceResidentMultiFramePoseSolver` takes the same two
+parameters, types, and `None` defaults.
+
+`None` keeps every corresponding task in the model/base frame, which is the
+previous GPU WBC behavior. A `None` entry in a supplied tuple keeps that one
+frame in the base frame. A frame name makes that task track
+`T_ref^{-1} * T_frame`, matching CPU
+`KinematicsSolver.add_relative_frame_task(name, frame_a, frame_b)` pose-error
+and relative-Jacobian conventions (`frame_a` is the reference, `frame_b` is
+the tracked frame). The matching target slot is then a relative pose
+(position plus a WXYZ quaternion), not a world pose.
+
+Validation fails closed: a supplied tuple must match the corresponding frame
+list length; each entry must be a nonempty model frame name or `None`; a
+reference cannot equal its target frame; unknown frame names are rejected.
+
+```python
+solver = GpuWbcMultiFrameSolver.from_robot(
+    urdf,
+    Path("build/gpu-wbc-cache"),
+    robot=robot,
+    frames=("torso_link", "left_wrist_yaw_link", "right_wrist_yaw_link"),
+    frame_task_dimensions=(6, 6, 6),
+    frame_reference_names=(None, "torso_link", "torso_link"),
+    default_configuration=q0,
+    batch_size=batch_size,
+    dt=0.01,
+)
+```
+
+In that layout the torso stays a base-frame pose task, and both wrists track
+poses relative to `torso_link`. Secondary frames use the same convention
+through `secondary_frame_names` and `secondary_frame_reference_names`.
+
 ### Quaternion layout
 
 These three tensors do not share a quaternion convention:
@@ -360,7 +404,9 @@ Supported today:
 - fixed-base models with scalar one-DoF joints;
 - floating-base models with one standard 7-coordinate/6-velocity free root
   plus scalar joints;
-- link-frame position and pose tasks, including overdetermined layouts;
+- link-frame position and pose tasks, including overdetermined layouts and
+  optional per-frame reference frames (`frame_reference_names` /
+  `secondary_frame_reference_names`);
 - model-derived fixed shapes and arbitrary Warp batch sizes;
 - `cusolver_srinv` for batch size one and `warp_srinv` for parallel worlds.
 
@@ -397,6 +443,7 @@ false capability must be disabled or rejected.
 | Feature | GPU status |
 | --- | --- |
 | Pose tasks and two-level primary/secondary priority | Supported |
+| Optional per-frame reference frames (relative pose tasks) | Supported |
 | Joint position/velocity bounds and contact-frame constraints | Supported |
 | Self-collision constraints and lazy collision debug | Supported |
 | Posture/nullspace, torso bounds, and torso staging | Supported |

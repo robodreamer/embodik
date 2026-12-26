@@ -1,5 +1,25 @@
 # Release scope
 
+## Unreleased
+
+Unreleased work on `main` after 0.25.0 adds experimental, opt-in
+`CERTIFIED_BEND` extensions that stay off by default:
+`CertifiedBendCandidateSet.PORTFOLIO`,
+`configure_certified_bend_recurrence` (observation only), and
+`configure_certified_bend_all_rejected_alarm` (log-only). Defaults remain
+bit-identical to 0.25.0. The core solver and robot-model Python bindings
+release the GIL during C++ compute. See
+[Certified Bend: portfolio, recurrence detector and all-rejected alarm](certified_bend_portfolio.md).
+
+The experimental GPU WBC solvers also accept optional per-frame reference
+frames (`frame_reference_names` and `secondary_frame_reference_names`,
+defaulting to `None`) on `GpuWbcMultiFrameSolver`,
+`GpuWbcFloatingMultiFrameSolver`, and `DeviceResidentMultiFramePoseSolver`,
+matching CPU `KinematicsSolver.add_relative_frame_task` pose-error and
+relative-Jacobian conventions. See [GPU solvers](gpu_solvers.md).
+
+The 0.25.0 scope below still applies unless stated above.
+
 ## 0.25.0
 
 0.25.0 adds the experimental, opt-in `TaskSolveMode.CERTIFIED_BEND` for
