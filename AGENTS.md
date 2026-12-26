@@ -138,14 +138,14 @@ A green CI run proves only the gates that run in CI. Every gate this repository 
 | Python tests | `pixi run test` | yes | yes | n/a |
 | Lint (black, isort check) | `pixi run lint` | yes | yes | n/a |
 | Native solver tests | `pixi run test-native` | yes | yes | n/a (`native-ci.yml` runs it on PRs only when native paths change) |
-| Path-aware local check | `pixi run verify-agent` | yes | no | Convenience wrapper that picks lint, build, test and docs-build from the changed files; CI runs the full test and lint set on every PR instead |
-| Docs build | `pixi run docs-build` | yes | no | `ci.yml` ignores docs paths and `docs.yml` builds only after a push to main, so a docs break is not caught on the PR. A docs build step in the PR workflow would move it to CI |
+| Path-aware local check | `pixi run verify-agent` | yes | no | Convenience wrapper that picks lint, build, test and docs-build from the changed files; CI runs the full test and lint set on every non-docs PR instead |
+| Docs build | `pixi run docs-build` | yes | no | Docs-only PRs pass `linux-core` through without building docs, and `docs.yml` builds only after a push to main, so a docs break is not caught on the PR. A docs build step in the PR workflow would move it to CI |
 | GPU solver tests | `pixi run -e cuda test-gpu` | yes | no | Needs an NVIDIA GPU, which the hosted runners do not have |
 | Spot mjviser tests | `pixi run -e mjviser test-spot-locomanip` | yes | no | Optional environment (mjviser, MuJoCo, ONNX runtime) that CI does not install; a manual workflow could run it |
 | AI worker robustness harness | `pixi run verify-ai-worker` | yes | no | Scripted-trajectory metrics run, not part of the PR workflow; run it when changing the bimanual whole-body example or the solver paths it uses |
 
 - Manual or release-only workflows are not PR gates: `expensive-validation.yml` (Linux pip source install, optional macOS arm64 full tests), `wheels.yml` (wheel builds, manual or on `v*` tags), `release.yml` (tag and dispatch when `pyproject.toml` or `pixi.toml` change on main) and `docs.yml` (Pages deploy on push to main). This follows the cost policy below.
-- `ci.yml` ignores root-level markdown and `docs/**`, so a PR that changes only those paths does not start the required `linux-core` check.
+- `ci.yml` still ignores root-level markdown and `docs/**` on `push`. Pull requests always start the required `linux-core` check. A docs-only PR (`README.md`, `docs/**`, or root `*.md`) runs a short pass-through and skips install, test, and lint. Any other changed path, including `.github/workflows/ci.yml`, runs the full `linux-core` suite. If change detection is uncertain, `linux-core` runs the full suite.
 - Every PR reports a result line in `Gates run` for each local-only gate: the command and its result, or `not run` with the reason. A local-only gate without a result line is a gap that the shadow review flags.
 - Keep the table current in the same PR that adds, removes or moves a gate.
 
