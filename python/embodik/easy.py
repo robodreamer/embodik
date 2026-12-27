@@ -2,6 +2,8 @@
 
 This module is an additive Python layer over ``RobotModel`` and
 ``KinematicsSolver``. Existing solver defaults and class APIs are unchanged.
+``IK(..., backend="gpu")`` is an explicit opt-in that fails closed when CUDA
+or GPU WBC support is missing.
 """
 
 from __future__ import annotations
@@ -14,6 +16,18 @@ from typing import Any
 
 import numpy as np
 
+from ._easy_gpu import (
+    GpuCollisionConfig,
+    GpuEasyState,
+    GpuFrameTask,
+    GpuPostureTask,
+    apply_local_offset,
+    as_offset_matrix,
+    default_gpu_solver_factory,
+    normalize_backend,
+    reject_gpu_cpu_only,
+    require_gpu_wbc,
+)
 from .utils import q2r
 
 __all__ = [
@@ -350,22 +364,78 @@ class StepResult:
 
 
 class IK:
-    """Fluent builder around ``KinematicsSolver``."""
+    """Fluent builder around ``KinematicsSolver`` or the GPU WBC solver.
 
-    def __init__(self, robot: Any, dt: float = 0.01) -> None:
-        native = _native()
+    ``backend`` defaults to ``"cpu"`` and keeps the existing CPU behavior.
+    Pass ``backend="gpu"`` to use ``GpuWbcMultiFrameSolver``. The value is
+    case-insensitive. GPU mode fails closed when CUDA or GPU WBC support is
+    missing and never falls back to the CPU solver.
+    """
+
+    def __init__(
+        self,
+        robot: Any,
+        dt: float = 0.01,
+        *,
+        backend: str = "cpu",
+        batch_size: int = 1,
+        cache_dir: str | Path | None = None,
+        gpu_solver_factory: Any | None = None,
+    ) -> None:
         self.robot = robot
-        self.solver = native.KinematicsSolver(robot)
-        self.solver.dt = float(dt)
+        self.backend = normalize_backend(backend)
         self._task_order: list[str] = []
         self._position_gains: dict[str, float] = {}
         self._orientation_gains: dict[str, float] = {}
         self._certified_bend_options: Any | None = None
+        self._frame_offsets: dict[str, np.ndarray] = {}
+        self._gpu: GpuEasyState | None = None
+
+        if self.backend == "cpu":
+            if int(batch_size) != 1:
+                raise ValueError(
+                    "batch_size is a GPU backend option. Use IK(..., backend='gpu', "
+                    "batch_size=N) for batched solves."
+                )
+            if cache_dir is not None:
+                raise ValueError(
+                    "cache_dir is a GPU backend option. Use IK(..., backend='gpu', "
+                    "cache_dir=...) when constructing a GPU solver."
+                )
+            if gpu_solver_factory is not None:
+                raise ValueError(
+                    "gpu_solver_factory is a GPU backend option. Use "
+                    "IK(..., backend='gpu') to select the GPU solver."
+                )
+            native = _native()
+            self.solver = native.KinematicsSolver(robot)
+            self.solver.dt = float(dt)
+            return
+
+        if int(batch_size) < 1:
+            raise ValueError("batch_size must be a positive integer")
+        if gpu_solver_factory is None:
+            require_gpu_wbc()
+            factory = default_gpu_solver_factory
+        else:
+            factory = gpu_solver_factory
+        self._gpu = GpuEasyState(
+            robot=robot,
+            dt=float(dt),
+            batch_size=int(batch_size),
+            cache_dir=Path("build/gpu-wbc-cache") if cache_dir is None else Path(cache_dir),
+            solver_factory=factory,
+        )
+        self.solver = None
 
     @property
     def tasks(self) -> dict[str, Any]:
         """Registered tasks keyed by name."""
 
+        if self._gpu is not None:
+            if self._gpu.solver is not None:
+                self.solver = self._gpu.solver
+            return self._gpu.task_map()
         mapping: dict[str, Any] = {}
         for task in self.solver.tasks:
             mapping[str(task.name)] = task
@@ -396,18 +466,73 @@ class IK:
         weight: float = 1.0,
         position_gain: float = 1.0,
         orientation_gain: float = 1.0,
+        offset: Any | None = None,
+        reference_frame: str | None = None,
     ) -> IK:
-        """Register a frame pose or position task and return ``self``."""
+        """Register a frame pose or position task and return ``self``.
+
+        ``offset`` is an optional local TCP transform ``T_frame_tcp``. ``step``
+        targets then refer to that offset frame. ``reference_frame`` tracks the
+        pose of ``frame_name`` relative to that model frame, matching GPU
+        ``frame_reference_names`` and CPU relative-frame conventions.
+        """
 
         native = _native()
         if frame_name is None:
             frame_name = name
         if task_type is None:
             task_type = native.TaskType.FRAME_POSE
-        task = self.solver.add_frame_task(name, frame_name, task_type)
+        offset_matrix = as_offset_matrix(offset)
+        if reference_frame is not None and str(reference_frame) == str(frame_name):
+            raise ValueError("reference_frame cannot equal the tracked frame")
+
+        if self._gpu is not None:
+            if self._gpu.built:
+                raise ValueError(
+                    "GPU IK tasks are fixed after the first step(); register every "
+                    "frame before calling step()."
+                )
+            if int(priority) != 0:
+                reject_gpu_cpu_only(
+                    "non-zero frame priority",
+                    "GPU WBC convenience tasks are primary pose slots.",
+                )
+            dimension = 3 if task_type == native.TaskType.FRAME_POSITION else 6
+            if task_type not in {native.TaskType.FRAME_POSE, native.TaskType.FRAME_POSITION}:
+                reject_gpu_cpu_only(
+                    f"task_type={task_type!r}",
+                    "GPU WBC convenience frames support FRAME_POSE and FRAME_POSITION.",
+                )
+            record = GpuFrameTask(
+                name=str(name),
+                frame_name=str(frame_name),
+                reference_frame=None if reference_frame is None else str(reference_frame),
+                task_dimension=int(dimension),
+                position_gain=float(position_gain),
+                orientation_gain=float(orientation_gain),
+                offset=offset_matrix,
+                priority=int(priority),
+                weight=float(weight),
+            )
+            self._gpu.frames.append(record)
+            self._remember_task(
+                record, position_gain=position_gain, orientation_gain=orientation_gain
+            )
+            self._frame_offsets[str(name)] = offset_matrix
+            return self
+
+        if reference_frame is None:
+            task = self.solver.add_frame_task(name, frame_name, task_type)
+        else:
+            if task_type != native.TaskType.FRAME_POSE:
+                raise ValueError(
+                    "reference_frame currently requires a FRAME_POSE task on the CPU backend"
+                )
+            task = self.solver.add_relative_frame_task(name, str(reference_frame), frame_name)
         task.priority = int(priority)
         task.weight = float(weight)
         self._remember_task(task, position_gain=position_gain, orientation_gain=orientation_gain)
+        self._frame_offsets[str(name)] = offset_matrix
         return self
 
     def posture(
@@ -421,15 +546,37 @@ class IK:
     ) -> IK:
         """Register a posture regularization task and return ``self``."""
 
+        if q_ref is None:
+            q_ref = home_configuration(self.robot)
+        q_ref_array = _as_float_array(q_ref).reshape(-1)
+        if self._gpu is not None:
+            if self._gpu.built:
+                raise ValueError(
+                    "GPU IK tasks are fixed after the first step(); register posture "
+                    "before calling step()."
+                )
+            if controlled_joints is not None:
+                reject_gpu_cpu_only(
+                    "posture controlled_joints",
+                    "GPU posture regularization uses the solver active-joint set.",
+                )
+            record = GpuPostureTask(
+                name=str(name),
+                q_ref=q_ref_array,
+                weight=float(weight),
+                priority=int(priority),
+            )
+            self._gpu.posture = record
+            self._remember_task(record)
+            return self
+
         if controlled_joints is None:
             task = self.solver.add_posture_task(name)
         else:
             task = self.solver.add_posture_task(name, list(controlled_joints))
         task.priority = int(priority)
         task.weight = float(weight)
-        if q_ref is None:
-            q_ref = home_configuration(self.robot)
-        task.set_target_configuration(_as_float_array(q_ref).reshape(-1))
+        task.set_target_configuration(q_ref_array)
         self._remember_task(task)
         return self
 
@@ -445,6 +592,17 @@ class IK:
         orientation_gain: float = 1.0,
     ) -> IK:
         """Register a relative-frame task and return ``self``."""
+
+        if self._gpu is not None:
+            return self.frame(
+                name,
+                frame_b,
+                priority=priority,
+                weight=weight,
+                position_gain=position_gain,
+                orientation_gain=orientation_gain,
+                reference_frame=frame_a,
+            )
 
         task = self.solver.add_relative_frame_task(name, frame_a, frame_b)
         task.priority = int(priority)
@@ -462,6 +620,29 @@ class IK:
         max_constraints: int = 1,
     ) -> IK:
         """Enable collision avoidance using the existing solver API."""
+
+        if self._gpu is not None:
+            if exclude_pairs:
+                reject_gpu_cpu_only(
+                    "exclude_pairs",
+                    "Pass the GPU collision pairs explicitly through include_pairs.",
+                )
+            if not include_pairs:
+                reject_gpu_cpu_only(
+                    "automatic collision-pair discovery",
+                    "Pass include_pairs=[(geom_a, geom_b), ...] for GPU collision.",
+                )
+            if not nearest_points_all_pairs:
+                reject_gpu_cpu_only(
+                    "nearest_points_all_pairs=False",
+                    "GPU collision uses the solver's default pair query.",
+                )
+            self._gpu.collision = GpuCollisionConfig(
+                min_distance=float(min_distance),
+                include_pairs=tuple((str(a), str(b)) for a, b in include_pairs),
+                max_constraints=int(max_constraints),
+            )
+            return self
 
         self.solver.configure_collision_constraint(
             float(min_distance),
@@ -482,6 +663,12 @@ class IK:
         task: str | None = None,
     ) -> IK:
         """Opt in to experimental CERTIFIED_BEND. All budgets must be > 0."""
+
+        if self._gpu is not None:
+            reject_gpu_cpu_only(
+                "certified_bend",
+                "CERTIFIED_BEND is a CPU solve_position_step mode.",
+            )
 
         params = {
             "epsilon": float(epsilon),
@@ -530,7 +717,20 @@ class IK:
         for name, value in targets.items():
             task = known.get(name)
             if isinstance(value, native.TaskTarget):
-                packed.append(value)
+                offset = self._frame_offsets.get(str(name))
+                if offset is None or np.allclose(offset, np.eye(4)):
+                    packed.append(value)
+                    continue
+                packed.append(
+                    native.TaskTarget(
+                        str(name),
+                        apply_local_offset(
+                            _as_float_array(value.target_pose).reshape(4, 4), offset
+                        ),
+                        float(value.position_gain),
+                        float(value.orientation_gain),
+                    )
+                )
                 continue
             task_type = None if task is None else task.get_type()
             if task is not None and task_type == native.TaskType.POSTURE:
@@ -544,10 +744,14 @@ class IK:
                 task.set_target_configuration(_as_float_array(value).reshape(-1))
                 continue
             position_gain, orientation_gain = self._gains_for(name)
+            target_pose = as_homogeneous(value)
+            offset = self._frame_offsets.get(str(name))
+            if offset is not None:
+                target_pose = apply_local_offset(target_pose, offset)
             packed.append(
                 native.TaskTarget(
                     str(name),
-                    as_homogeneous(value),
+                    target_pose,
                     position_gain,
                     orientation_gain,
                 )
@@ -564,7 +768,16 @@ class IK:
         targets: Mapping[str, Any],
         options: Any | None = None,
     ) -> StepResult:
-        """Run one ``solve_position_step`` and hold ``q`` when the status is not accepted."""
+        """Run one IK step and hold ``q`` when the status is not accepted.
+
+        CPU mode calls ``solve_position_step``. GPU mode accepts ``q`` with
+        shape ``(nq,)`` or ``(batch, nq)`` and dict targets keyed by task name.
+        """
+
+        if self._gpu is not None:
+            q_next, accepted, status, raw = self._gpu.step(q, targets, options)
+            self.solver = self._gpu.solver
+            return StepResult(q=q_next, accepted=accepted, status=status, raw=raw)
 
         native = _native()
         q_current = _as_float_array(q).reshape(-1)

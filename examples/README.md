@@ -26,7 +26,7 @@ pixi run python examples/01_basic_ik_simple.py
 | [`10_parallel_trajectory_tracking.py`](10_parallel_trajectory_tracking.py) | Batched GPU whole-body IK |
 | [`11_viser_gizmo_quickstart.py`](11_viser_gizmo_quickstart.py) | Concise Panda Viser gizmo loop on `embodik.easy` (`--bimanual`, `--headless --steps N`) |
 | [`12_mujoco_teleop_loop.py`](12_mujoco_teleop_loop.py) | MuJoCo streaming-target IK loop (`--headless --steps N`; requires `mujoco`) |
-| [`13_gpu_batched_relative_frames.py`](13_gpu_batched_relative_frames.py) | Headless G1 GPU batch with torso-relative wrists (CUDA required; no CPU fallback) |
+| [`13_gpu_batched_relative_frames.py`](13_gpu_batched_relative_frames.py) | Headless G1 GPU batch on `IK(..., backend="gpu")` with torso-relative wrists (CUDA required; no CPU fallback) |
 | [`14_collision_certified_bend.py`](14_collision_certified_bend.py) | Collision avoidance plus opt-in `.certified_bend()` acceptance/rejection |
 
 Convenience-layer usage (`load_robot`, `IK`, `pose`) is documented in

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Unified convenience backend `IK(..., backend="cpu"|"gpu")`. The default remains
+  CPU with unchanged caller behavior. `backend` is case-insensitive. GPU mode
+  reuses `.frame()` / `.relative_frame()` / `.step()` dict targets, gathers and
+  scatters active joints, applies local frame offsets and `reference_frame`
+  wiring, and fails closed when CUDA or GPU WBC support is missing. It never
+  falls back to the CPU solver. CPU-only options such as `.certified_bend()`
+  raise an explicit error on the GPU backend.
+
 - Modern convenience-API examples: `11_viser_gizmo_quickstart.py` (Panda Viser
   gizmo loop, `--bimanual`, `--headless --steps N`), `12_mujoco_teleop_loop.py`
   (MuJoCo streaming-target IK; optional `mujoco`),

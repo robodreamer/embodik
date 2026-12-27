@@ -366,6 +366,42 @@ class TestIKConvenienceLayer:
         assert ik.posture() is ik
         assert ik.avoid_collisions(min_distance=0.02) is ik
 
+    def test_default_backend_remains_cpu(self, two_link_urdf):
+        robot = embodik.load_robot(two_link_urdf)
+        ik = embodik.IK(robot)
+        assert ik.backend == "cpu"
+        with pytest.raises(ValueError, match="backend must be 'cpu' or 'gpu'"):
+            embodik.IK(robot, backend="metal")
+
+    def test_cpu_frame_offset_matches_transformed_target(self, two_link_urdf):
+        robot_easy = embodik.load_robot(two_link_urdf)
+        robot_raw = embodik.RobotModel(two_link_urdf, floating_base=False)
+        q = np.array([0.1, -0.2], dtype=float)
+        robot_easy.update_configuration(q)
+        robot_raw.update_configuration(q)
+        offset = np.eye(4, dtype=float)
+        offset[2, 3] = 0.05
+        tcp_target = _pose_matrix(robot_raw, "end_effector", delta=np.array([0.01, 0.0, 0.02]))
+        frame_target = tcp_target @ np.linalg.inv(offset)
+
+        ik = embodik.IK(robot_easy, dt=0.02).frame(
+            "ee",
+            "end_effector",
+            offset=offset,
+            position_gain=8.0,
+            orientation_gain=8.0,
+        )
+        raw = embodik.KinematicsSolver(robot_raw)
+        raw.dt = 0.02
+        raw.add_frame_task("ee", "end_effector")
+        raw_result = raw.solve_position_step(
+            q,
+            [embodik.TaskTarget("ee", frame_target, 8.0, 8.0)],
+            embodik.PositionStepOptions(),
+        )
+        easy_result = ik.step(q, {"ee": tcp_target})
+        np.testing.assert_allclose(easy_result.raw.q_solution, raw_result.q_solution, atol=1e-12)
+
 
 class TestPackagedExample:
     def test_basic_ik_example_runs(self, capsys):

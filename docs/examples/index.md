@@ -35,7 +35,7 @@ the best starting points for users.
 - [`10_parallel_trajectory_tracking.py`](parallel_trajectory_tracking.md) — Model-derived Newton/Warp WBC over independently targeted Panda, AI Worker, or G1 worlds
 - [`11_viser_gizmo_quickstart.py`](viser_gizmo_quickstart.md) — Concise Panda Viser gizmo loop on `embodik.easy`, with `--bimanual` and `--headless --steps N`
 - [`12_mujoco_teleop_loop.py`](mujoco_teleop_loop.md) — MuJoCo streaming-target IK loop on `load_robot` / `IK` / `pose` (`mujoco` optional)
-- [`13_gpu_batched_relative_frames.py`](gpu_batched_relative_frames.md) — Headless G1 GPU batch with `frame_reference_names=(None, "torso_link", "torso_link")`; CUDA required, no CPU fallback
+- [`13_gpu_batched_relative_frames.py`](gpu_batched_relative_frames.md) — Headless G1 GPU batch on `IK(..., backend="gpu")` with torso-relative wrists; CUDA required, no CPU fallback
 - [`14_collision_certified_bend.py`](collision_certified_bend.md) — Collision avoidance plus opt-in `.certified_bend()` acceptance and rejection on CPU
 
 Highlighted interactive examples use a shared solver runtime policy so example

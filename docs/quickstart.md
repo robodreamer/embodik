@@ -36,6 +36,19 @@ result = ik.step(q, {"ee": embodik.pose(robot.get_frame_pose("tool"))})
 q = result.q
 ```
 
+The default backend is CPU. Pass `backend="gpu"` to use the same fluent
+`.frame()` / `.step()` dict-target API on `GpuWbcMultiFrameSolver`. `backend`
+is case-insensitive (`"cpu"` or `"gpu"`). GPU mode is explicit and fails closed
+with an `ImportError` or `RuntimeError` when CUDA or GPU WBC support is missing;
+it never falls back to the CPU solver.
+
+```python
+ik = embodik.IK(robot, dt=0.01, backend="gpu", batch_size=8).frame(
+    "left", "left_wrist_yaw_link", reference_frame="torso_link"
+)
+result = ik.step(q_batch, {"left": relative_targets})
+```
+
 The raw registered-task API below remains the stable solver surface.
 
 ## Current IK API Pattern

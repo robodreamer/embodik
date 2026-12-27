@@ -1,22 +1,20 @@
 # GPU Batched Relative Frames
 
 `examples/13_gpu_batched_relative_frames.py` solves a headless Unitree G1
-batch with the model-derived GPU WBC API:
+batch with the convenience GPU backend:
 
 ```python
-solver = GpuWbcMultiFrameSolver.from_robot(
-    urdf,
-    cache_dir,
-    robot=robot,
-    frames=("torso_link", "left_wrist_yaw_link", "right_wrist_yaw_link"),
-    frame_reference_names=(None, "torso_link", "torso_link"),
-    batch_size=worlds,
-)
+ik = embodik.IK(robot, dt=0.02, backend="gpu", batch_size=worlds, cache_dir=cache_dir)
+ik.frame("torso", "torso_link")
+ik.frame("left", "left_wrist_yaw_link", reference_frame="torso_link")
+ik.frame("right", "right_wrist_yaw_link", reference_frame="torso_link")
+result = ik.step(q_batch, {"torso": torso, "left": left_rel, "right": right_rel})
 ```
 
 The torso tracks a base-frame pose. Both wrists track poses relative to
-`torso_link`, matching CPU `add_relative_frame_task` conventions. Targets for
-those slots are relative poses (position plus a WXYZ quaternion).
+`torso_link`, matching CPU `add_relative_frame_task` conventions. Callers pass
+full configurations and dict pose targets; the facade gathers active joints
+and packs WXYZ rows for `GpuWbcMultiFrameSolver`.
 
 CUDA, Torch, Warp, and Newton are required. The script fails closed with a
 clear message when GPU support is missing; it never falls back to the CPU

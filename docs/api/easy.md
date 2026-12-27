@@ -4,6 +4,10 @@
 `KinematicsSolver`. It does not change existing solver classes, signatures, or
 defaults.
 
+`IK(..., backend="cpu"|"gpu")` defaults to CPU. `backend="gpu"` uses the same
+fluent `.step()` / dict-target API and fails closed when CUDA or GPU WBC
+support is missing.
+
 ::: embodik.easy
     options:
       show_root_heading: true
