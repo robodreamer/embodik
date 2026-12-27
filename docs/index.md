@@ -104,6 +104,7 @@ python -m pip install --only-binary=:all: embodik
 ### Learn
 
 - [Quickstart](quickstart.md) — Build a small prioritized IK example with registered tasks.
+- [Coming from mink / pink / pyroki / placo](migration.md) — Map common IK workflows onto `embodik.easy`.
 - [Examples](examples/index.md) — Run maintained public examples and clone-only development demos.
 - [Guides overview](guides/index.md) — Pick a reading path (robustness, collision, GPU, transforms).
 

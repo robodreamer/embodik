@@ -1,0 +1,36 @@
+# EmbodiK examples
+
+Runnable scripts for the public IK workflows. Numbered files `01`–`14` are the
+maintained path; helpers live in `example_helpers/` and `utils/`.
+
+Install and copy the bundle with the
+[Installation Guide](../docs/installation.md#examples), or run from a clone:
+
+```bash
+pixi run python examples/01_basic_ik_simple.py
+```
+
+## Numbered examples
+
+| Script | What it shows |
+| --- | --- |
+| [`01_basic_ik_simple.py`](01_basic_ik_simple.py) | Minimal fixed-base IK with a Viser target |
+| [`02_collision_aware_IK.py`](02_collision_aware_IK.py) | Self-collision avoidance |
+| [`03_teleop_ik.py`](03_teleop_ik.py) | Teleop input adapter into IK |
+| [`04_com_constraint_example.py`](04_com_constraint_example.py) | CoM support-polygon constraint |
+| [`05_dual_arm_ects.py`](05_dual_arm_ects.py) | Dual-arm ECTS coordination |
+| [`06_bimanual_whole_body_ik.py`](06_bimanual_whole_body_ik.py) | Bimanual whole-body teleop |
+| [`07_unitree_g1_retargeting_ik.py`](07_unitree_g1_retargeting_ik.py) | Unitree G1 retargeting |
+| [`08_spot_full_body_ik_viser.py`](08_spot_full_body_ik_viser.py) | Spot full-body IK in Viser |
+| [`09_spot_locomanip_mjviser.py`](09_spot_locomanip_mjviser.py) | Spot locomanipulation in MuJoCo / mjviser |
+| [`10_parallel_trajectory_tracking.py`](10_parallel_trajectory_tracking.py) | Batched GPU whole-body IK |
+| [`11_viser_gizmo_quickstart.py`](11_viser_gizmo_quickstart.py) | Concise Panda Viser gizmo loop on `embodik.easy` (`--bimanual`, `--headless --steps N`) |
+| [`12_mujoco_teleop_loop.py`](12_mujoco_teleop_loop.py) | MuJoCo streaming-target IK loop (`--headless --steps N`; requires `mujoco`) |
+| [`13_gpu_batched_relative_frames.py`](13_gpu_batched_relative_frames.py) | Headless G1 GPU batch with torso-relative wrists (CUDA required; no CPU fallback) |
+| [`14_collision_certified_bend.py`](14_collision_certified_bend.py) | Collision avoidance plus opt-in `.certified_bend()` acceptance/rejection |
+
+Convenience-layer usage (`load_robot`, `IK`, `pose`) is documented in
+[Convenience API](../docs/api/easy.md). Library migration notes are in
+[Coming from mink / pink / pyroki / placo](../docs/migration.md).
+
+Full walkthroughs: [Examples overview](../docs/examples/index.md).

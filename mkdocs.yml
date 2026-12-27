@@ -87,6 +87,7 @@ nav:
   - Get Started:
     - Installation: installation.md
     - Quickstart: quickstart.md
+    - Coming from mink / pink / pyroki / placo: migration.md
   - Guides:
     - Overview: guides/index.md
     - Standalone Optimization: optimization.md
@@ -118,6 +119,11 @@ nav:
     - GPU & batch:
       - 10. Parallel GPU WBC: examples/parallel_trajectory_tracking.md
       - GPU Collision Batch: examples/gpu_collision_batch.md
+      - GPU Batched Relative Frames: examples/gpu_batched_relative_frames.md
+    - Convenience API:
+      - Viser Gizmo Quickstart: examples/viser_gizmo_quickstart.md
+      - MuJoCo Teleop Loop: examples/mujoco_teleop_loop.md
+      - Collision Certified Bend: examples/collision_certified_bend.md
     - API walkthroughs:
       - RobotModel Usage: examples/robot_model_usage.md
       - Visualization: examples/visualization_examples.md

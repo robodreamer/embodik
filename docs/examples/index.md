@@ -3,7 +3,9 @@
 Example code and tutorials for EmbodiK.
 
 !!! tip "Not sure where to start?"
-    New to the API → [Quickstart](../quickstart.md) and [Basic IK](basic_ik.md).
+    New to the API → [Quickstart](../quickstart.md), [Basic IK](basic_ik.md),
+    and the [Viser gizmo quickstart](viser_gizmo_quickstart.md).
+    Coming from mink, pink, pyroki, or placo → [Migration table](../migration.md).
     Teleop stalls or weak tracking → [Solver Robustness & Recovery](../solver_robustness.md).
     Collision latency or safety → [Collision Constraints & Tuning](../collision_constraints.md).
     Full guide map → [Guides overview](../guides/index.md).
@@ -31,6 +33,10 @@ the best starting points for users.
 - [`08_spot_full_body_ik_viser.py`](spot_full_body_ik.md) — Spot full-body IK in regular Viser with arm+torso, torso-only, full-body, and two-stage modes
 - [`09_spot_locomanip_mjviser.py`](spot_locomanip_mjviser.md) — Spot locomanipulation ONNX policy rollout in MuJoCo through mjviser
 - [`10_parallel_trajectory_tracking.py`](parallel_trajectory_tracking.md) — Model-derived Newton/Warp WBC over independently targeted Panda, AI Worker, or G1 worlds
+- [`11_viser_gizmo_quickstart.py`](viser_gizmo_quickstart.md) — Concise Panda Viser gizmo loop on `embodik.easy`, with `--bimanual` and `--headless --steps N`
+- [`12_mujoco_teleop_loop.py`](mujoco_teleop_loop.md) — MuJoCo streaming-target IK loop on `load_robot` / `IK` / `pose` (`mujoco` optional)
+- [`13_gpu_batched_relative_frames.py`](gpu_batched_relative_frames.md) — Headless G1 GPU batch with `frame_reference_names=(None, "torso_link", "torso_link")`; CUDA required, no CPU fallback
+- [`14_collision_certified_bend.py`](collision_certified_bend.md) — Collision avoidance plus opt-in `.certified_bend()` acceptance and rejection on CPU
 
 Highlighted interactive examples use a shared solver runtime policy so example
 code stays focused on tasks, targets, and visualization while robust constraint
@@ -68,6 +74,10 @@ the application to `AccelerationSolver`.
 | `harnesses/g1_four_gizmo_ik_benchmark.py` | Unsupported | Exercises the same floating-base G1 runtime as example 07. |
 | `harnesses/joint_limit_recovery_harness.py` | Not applicable | Measures CPU velocity joint-limit redistribution, which the acceleration API does not import. |
 | `10_parallel_trajectory_tracking.py` | Not applicable | Exercises the model-derived parallel velocity WBC pipeline. |
+| `11_viser_gizmo_quickstart.py` | Velocity-only | Convenience-layer `IK.step` uses `solve_position_step`. |
+| `12_mujoco_teleop_loop.py` | Velocity-only | Convenience-layer `IK.step` uses `solve_position_step`. |
+| `13_gpu_batched_relative_frames.py` | Not applicable | Exercises the model-derived GPU WBC pipeline. |
+| `14_collision_certified_bend.py` | Velocity-only | Certified bend is defined for `solve_position_step` only. |
 | `parallel_trajectory_tracking.py` | Not applicable | Compatibility launcher for the numbered parallel WBC example. |
 | `robot_model_example.py` | Not applicable | Walks through model, FK, Jacobian, and CoM APIs without an IK loop. |
 | `visualization_example.py` | Not applicable | Demonstrates visualization and marker APIs without an IK solver loop. |

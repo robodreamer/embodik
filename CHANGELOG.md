@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Modern convenience-API examples: `11_viser_gizmo_quickstart.py` (Panda Viser
+  gizmo loop, `--bimanual`, `--headless --steps N`), `12_mujoco_teleop_loop.py`
+  (MuJoCo streaming-target IK; optional `mujoco`),
+  `13_gpu_batched_relative_frames.py` (headless G1 GPU batch with
+  `frame_reference_names=(None, "torso_link", "torso_link")`; CUDA required,
+  no CPU fallback), and `14_collision_certified_bend.py` (collision avoidance
+  plus opt-in `.certified_bend()` acceptance/rejection). A migration table for
+  mink / pink / pyroki / placo is in `docs/migration.md`.
+
 - Additive convenience layer `embodik.easy` with top-level `embodik.IK`,
   `embodik.load_robot`, and `embodik.pose`. `load_robot` accepts a URDF path or
   an optional `robot_descriptions` name, `IK` is a fluent wrapper around
