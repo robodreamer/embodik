@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 import numpy as np
+from example_helpers.ik_common import DEFAULT_VISER_PORT
 
 import embodik
 from embodik import IK, load_robot, pose, r2q
@@ -29,7 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bimanual", action="store_true", help="Track two Panda arms.")
     parser.add_argument("--headless", action="store_true", help="Run without Viser.")
     parser.add_argument("--steps", type=int, default=0, help="Stop after N steps (0 = until Ctrl+C).")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--port", type=int, default=DEFAULT_VISER_PORT)
     args = parser.parse_args()
     if args.steps < 0:
         parser.error("--steps must be nonnegative")
