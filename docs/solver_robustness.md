@@ -1,5 +1,13 @@
 # Solver robustness and recovery
 
+## 0.26.0 release status
+
+The 0.25.0 status below still applies. The additive `embodik.easy` convenience
+layer does not change solver defaults or safety limits. The experimental,
+opt-in `CERTIFIED_BEND` extensions added in 0.26.0 stay off by default and
+have simulation evidence only; they do not change the unqualified items, and
+no hardware or hard real-time claim is made for them.
+
 ## 0.25.0 release status
 
 The 0.24.0 status below still applies. The experimental, opt-in

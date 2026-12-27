@@ -1,9 +1,21 @@
 # Release scope
 
-## Unreleased
+## 0.26.0
 
-Unreleased work on `main` after 0.25.0 adds experimental, opt-in
-`CERTIFIED_BEND` extensions that stay off by default:
+0.26.0 adds an additive convenience layer, `embodik.easy`, with top-level
+`embodik.IK`, `embodik.load_robot`, and `embodik.pose`. Existing solver
+classes, signatures and defaults are unchanged. `IK(..., backend="cpu"|"gpu")`
+defaults to CPU; `backend="gpu"` uses the same fluent API and fails closed
+when CUDA or GPU WBC support is missing. It never falls back to the CPU
+solver. See [Convenience API](api/easy.md).
+
+This release also adds four convenience-API examples
+(`11_viser_gizmo_quickstart.py`, `12_mujoco_teleop_loop.py`,
+`13_gpu_batched_relative_frames.py`, `14_collision_certified_bend.py`) and a
+migration table for mink / pink / pyroki / placo in
+[Migration](migration.md).
+
+Experimental, opt-in `CERTIFIED_BEND` extensions stay off by default:
 `CertifiedBendCandidateSet.PORTFOLIO`,
 `configure_certified_bend_recurrence` (observation only), and
 `configure_certified_bend_all_rejected_alarm` (log-only). Defaults remain
