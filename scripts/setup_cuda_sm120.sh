@@ -16,6 +16,6 @@ uv pip install \
   --python "${CONDA_PREFIX}/bin/python" \
   --torch-backend cu129 \
   --upgrade \
-  "torch==2.12.1"
+  "torch==2.13.0"
 
 "${CONDA_PREFIX}/bin/python" scripts/check_cuda_arch.py
