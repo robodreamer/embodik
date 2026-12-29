@@ -38,7 +38,7 @@ first; use `--skip-brew` only after installing equivalent native packages.
 === "macOS"
 
     ```bash
-    curl -fsSL -O https://gist.githubusercontent.com/robodreamer/adc0b4452d474586c5890877b629005b/raw/install_embodik_macos.sh
+    curl -fsSL -O https://raw.githubusercontent.com/robodreamer/embodik/v0.26.0/scripts/install_embodik_macos.sh
     bash install_embodik_macos.sh --python python3.12
     source .venv/bin/activate
     python -c "import embodik; print(embodik.__version__)"
@@ -50,7 +50,7 @@ first; use `--skip-brew` only after installing equivalent native packages.
 === "Linux (Debian/Ubuntu)"
 
     ```bash
-    curl -fsSL -O https://gist.githubusercontent.com/robodreamer/adc0b4452d474586c5890877b629005b/raw/install_embodik_linux.sh
+    curl -fsSL -O https://raw.githubusercontent.com/robodreamer/embodik/v0.26.0/scripts/install_embodik_linux.sh
     bash install_embodik_linux.sh
     source .venv/bin/activate
     python -c "import embodik; print(embodik.__version__)"
@@ -162,9 +162,9 @@ sudo apt-get install -y \
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip
-python -m pip install pin 'cmeel-eigen==3.4.0.2' scikit-build-core nanobind cmake ninja
+python -m pip install 'pin>=3.8.0,<4' 'cmeel-urdfdom>=4,<5' 'cmeel-tinyxml2>=10,<11' 'cmeel-eigen==3.4.0.2' scikit-build-core nanobind cmake ninja
 
-PIN_PREFIX="$(python -c "import pinocchio, pathlib; print(pathlib.Path(pinocchio.__file__).resolve().parents[4])")"
+PIN_PREFIX="$(python -c 'import importlib.metadata as im, pathlib; print(pathlib.Path(im.distribution("pin").locate_file("cmeel.prefix")).resolve())')"
 export CMAKE_PREFIX_PATH="$PIN_PREFIX"
 export LD_LIBRARY_PATH="${PIN_PREFIX}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 
@@ -195,13 +195,13 @@ brew install eigen@3 urdfdom_headers urdfdom
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip
-python -m pip install pin scikit-build-core nanobind cmake ninja
+python -m pip install 'pin>=3.8.0,<4' 'cmeel-urdfdom>=4,<5' 'cmeel-tinyxml2>=10,<11' scikit-build-core nanobind cmake ninja
 
 export Eigen3_DIR="$(brew --prefix eigen@3)/share/eigen3/cmake"
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export CXXFLAGS="-isystem ${SDKROOT}/usr/include/c++/v1 ${CXXFLAGS:-}"
 
-PIN_PREFIX="$(python -c "import pinocchio, pathlib; print(pathlib.Path(pinocchio.__file__).resolve().parents[4])")"
+PIN_PREFIX="$(python -c 'import importlib.metadata as im, pathlib; print(pathlib.Path(im.distribution("pin").locate_file("cmeel.prefix")).resolve())')"
 export CMAKE_PREFIX_PATH="${PIN_PREFIX}:$(brew --prefix)"
 
 python -m pip install --no-build-isolation embodik
@@ -327,8 +327,8 @@ Install the PyPI `pin` build dependency and put its prefix first in
 `CMAKE_PREFIX_PATH`:
 
 ```bash
-python -m pip install pin
-PIN_PREFIX="$(python -c "import pinocchio, pathlib; print(pathlib.Path(pinocchio.__file__).resolve().parents[4])")"
+python -m pip install 'pin>=3.8.0,<4' 'cmeel-urdfdom>=4,<5' 'cmeel-tinyxml2>=10,<11'
+PIN_PREFIX="$(python -c 'import importlib.metadata as im, pathlib; print(pathlib.Path(im.distribution("pin").locate_file("cmeel.prefix")).resolve())')"
 export CMAKE_PREFIX_PATH="$PIN_PREFIX"                    # Linux
 export CMAKE_PREFIX_PATH="${PIN_PREFIX}:$(brew --prefix)" # macOS
 ```
