@@ -220,6 +220,9 @@ pixi run install
 pixi run test
 ```
 
+Pixi environments use Python 3.11 or 3.12 because the patched development
+tools require it. Published wheels still support Python 3.10.
+
 Common development commands:
 
 ```bash

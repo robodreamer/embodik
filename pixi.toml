@@ -20,7 +20,9 @@ eigen = ">=3.4.0,<4"
 gtest = ">=1.14,<2" # Native solver tests use find_package(GTest).
 pinocchio = ">=3.8.0,<4" # Required for built-in ViserVisualizer
 # Python build dependencies
-python = ">=3.10,<3.13"
+# Pixi environments use 3.11+ because patched pip, Black, and Pillow builds
+# require it. Published wheels still support Python 3.10 (`requires-python`).
+python = ">=3.11,<3.13"
 nanobind = ">=2.8.0,<3"
 scikit-build-core = ">=0.11.5,<0.12"
 pip = ">=26.2,<27"
@@ -136,18 +138,13 @@ test-spot-locomanip = { cmd = "python -m pytest test/test_spot_locomanip_mjviser
 # CUDA feature for GPU acceleration
 [feature.cuda]
 platforms = ["linux-64"]
-# CUDA feature needs pytorch channel first to get CUDA build
-channels = ["pytorch", "nvidia", "conda-forge"]
-channel-priority = "strict"
 
 [feature.cuda.pypi-dependencies]
 # The Newton source checkout used by GPU WBC needs Warp's DeterministicMode API.
-warp-lang = ">=1.17.0"
-
-[feature.cuda.target.linux-64.dependencies]
-# CUDA-enabled PyTorch from pytorch channel (linux only)
-pytorch = { version = ">=2.0", channel = "pytorch" }
-pytorch-cuda = { version = ">=12.1", channel = "pytorch" }
+warp-lang = ">=1.17.0,<1.18"
+# Official CUDA 12.9 wheels, matching scripts/setup_cuda_sm120.sh.
+# The pytorch conda channel currently tops out at 2.5.1.
+torch = { version = ">=2.13.0", index = "https://download.pytorch.org/whl/cu129" }
 
 [feature.cuda.tasks]
 setup-cuda-sm120 = "bash scripts/setup_cuda_sm120.sh"
