@@ -50,6 +50,10 @@ for _ in range(50):
     q = result.q  # unchanged when the solver status is not accepted
 ```
 
+For GPU solving, set `backend="gpu"` in `embodik.IK(robot, backend="gpu")`. This requires CUDA and [GPU WBC setup](https://robodreamer.github.io/embodik/gpu_solvers/); the default is `backend="cpu"`.
+
+Coming from mink, pink, pyroki, or placo? See the [migration guide](https://robodreamer.github.io/embodik/migration/).
+
 Fastest path for most users is the wheel-only PyPI install inside a virtual
 environment:
 
@@ -115,6 +119,13 @@ CoM, dual-arm coordination, bimanual and humanoid whole-body control, Spot,
 and the GPU batch demo are listed in the
 [Examples Guide](https://robodreamer.github.io/embodik/examples/), including
 Seer controller ports and the mjviser policy flags.
+
+Convenience API examples:
+
+- [`11_viser_gizmo_quickstart.py`](https://github.com/robodreamer/embodik/blob/main/examples/11_viser_gizmo_quickstart.py) — interactive Viser gizmo IK
+- [`12_mujoco_teleop_loop.py`](https://github.com/robodreamer/embodik/blob/main/examples/12_mujoco_teleop_loop.py) — streaming targets in MuJoCo
+- [`13_gpu_batched_relative_frames.py`](https://github.com/robodreamer/embodik/blob/main/examples/13_gpu_batched_relative_frames.py) — batched GPU IK with relative frames
+- [`14_collision_certified_bend.py`](https://github.com/robodreamer/embodik/blob/main/examples/14_collision_certified_bend.py) — collision-aware IK with certified bend
 
 ## 🎬 Preview
 
