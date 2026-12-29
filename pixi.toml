@@ -23,7 +23,7 @@ pinocchio = ">=3.8.0,<4" # Required for built-in ViserVisualizer
 python = ">=3.10,<3.13"
 nanobind = ">=2.8.0,<3"
 scikit-build-core = ">=0.11.5,<0.12"
-pip = ">=25.1,<26"
+pip = ">=26.2,<27"
 qhull = ">=2020.2,<2021"
 qhull-static = ">=2020.2,<2021"
 
@@ -43,9 +43,9 @@ twine = ">=5.0.0"
 # Testing and development tools (available in default environment)
 pytest = ">=7.0"
 pytest-benchmark = ">=4.0"
-black = ">=24.0"
+black = ">=26.10.1,<27"
 isort = ">=5.13.0"
-mkdocs-material = "*"
+mkdocs-material = ">=9.7.7,<9.8"
 mkdocstrings = { extras = ["python"], version = "*" }
 # GPU acceleration dependencies
 casadi = ">=3.6.0"
