@@ -446,6 +446,25 @@ class IK:
         )
         self.solver = None
 
+    @classmethod
+    def from_spec(
+        cls,
+        robot: Any,
+        spec: Any,
+    ) -> IK:
+        """Build an ``IK`` instance from a validated TaskSpec.
+
+        Existing constructor defaults are unchanged. ``spec`` may be a mapping,
+        JSON path, or ``TaskSpec``.
+        """
+
+        from .task_spec import apply_task_spec
+
+        built = apply_task_spec(robot, spec)
+        if not isinstance(built, cls):
+            raise TypeError("TaskSpec builder returned an unexpected IK type")
+        return built
+
     @property
     def tasks(self) -> dict[str, Any]:
         """Registered tasks keyed by name."""

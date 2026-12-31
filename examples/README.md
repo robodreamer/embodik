@@ -1,6 +1,6 @@
 # EmbodiK examples
 
-Runnable scripts for the public IK workflows. Numbered files `01`–`18` are the
+Runnable scripts for the public IK workflows. Numbered files `01`–`19` are the
 maintained path; helpers live in `example_helpers/` and `utils/`.
 
 Install and copy the bundle with the
@@ -32,6 +32,7 @@ pixi run python examples/01_basic_ik_simple.py
 | [`16_setpoint_chunk_stream.py`](16_setpoint_chunk_stream.py) | Replay timestamped setpoint chunks through the IK control loop |
 | [`17_s0_status_report.py`](17_s0_status_report.py) | Print structured S0Status JSON from a Panda IK loop |
 | [`18_tick_logger.py`](18_tick_logger.py) | Write versioned JSONL ticks from a Panda IK loop |
+| [`19_task_spec.py`](19_task_spec.py) | Build a Panda IK loop from a JSON TaskSpec |
 
 Convenience-layer usage (`load_robot`, `IK`, `pose`) is documented in
 [Convenience API](../docs/api/easy.md). Library migration notes are in

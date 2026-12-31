@@ -22,6 +22,7 @@ EXAMPLE_SCRIPTS = (
     EXAMPLES / "16_setpoint_chunk_stream.py",
     EXAMPLES / "17_s0_status_report.py",
     EXAMPLES / "18_tick_logger.py",
+    EXAMPLES / "19_task_spec.py",
 )
 
 
@@ -119,6 +120,15 @@ def test_gpu_batched_relative_frames_fail_closed_or_run() -> None:
     assert result.returncode == 0, combined
     assert "references=" in result.stdout
     assert "torso_link" in result.stdout
+
+
+def test_task_spec_headless() -> None:
+    pytest.importorskip("robot_descriptions.panda_description")
+    result = _run_example(EXAMPLES / "19_task_spec.py", "--steps", "4")
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert "steps=4" in result.stdout
+    assert '"schema_version": 1' in result.stdout
 
 
 def test_tick_logger_headless(tmp_path: Path) -> None:

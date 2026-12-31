@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filtered targets, `q` before and after, the command, and `S0Status`. See
   `docs/tick_log.md` and `examples/18_tick_logger.py`.
 
+- Machine-readable `TaskSpec` JSON plus `IK.from_spec` and `load_task_spec`.
+  Specs declare frames, relative frames, posture, priorities, weights, gains,
+  collision settings, and `dt`. Validation errors name the failing field.
+  See `docs/task_spec.md` and `examples/19_task_spec.py`.
+
 ### Fixed
 
 - `S0Status.active_constraint` reports `collision` only when collision

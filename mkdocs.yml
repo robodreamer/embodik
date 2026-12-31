@@ -106,6 +106,7 @@ nav:
     - Structured S0 Status: s0_status.md
     - Rates and Latency: rates_and_latency.md
     - Versioned Tick Log: tick_log.md
+    - TaskSpec: task_spec.md
     - GPU Whole-Body IK: gpu_solvers.md
   - Examples:
     - Overview: examples/index.md
@@ -133,6 +134,7 @@ nav:
       - Setpoint Chunk Stream: examples/setpoint_chunk_stream.md
       - S0 Status Report: examples/s0_status_report.md
       - Tick Logger: examples/tick_logger.md
+      - TaskSpec: examples/task_spec.md
     - API walkthroughs:
       - RobotModel Usage: examples/robot_model_usage.md
       - Visualization: examples/visualization_examples.md
@@ -147,6 +149,7 @@ nav:
     - Setpoint Stream: api/stream.md
     - S0 Status: api/status.md
     - Tick Log: api/tick_log.md
+    - TaskSpec: api/task_spec.md
     - Utilities: api/utils.md
     - Visualization: api/visualization.md
   - Development: development.md

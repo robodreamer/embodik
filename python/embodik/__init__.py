@@ -102,6 +102,15 @@ try:
 except ImportError:
     TickLogger = None
 
+# Additive machine-readable task spec.
+TaskSpec = None
+load_task_spec = None
+try:
+    from .task_spec import TaskSpec, load_task_spec
+except ImportError:
+    TaskSpec = None
+    load_task_spec = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False
@@ -289,6 +298,8 @@ __all__ = [
     "TargetStream",
     "S0Status",
     "TickLogger",
+    "TaskSpec",
+    "load_task_spec",
     # Python utilities
     "get_pose_error_vector",
     "r2q",
