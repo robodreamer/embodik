@@ -49,6 +49,14 @@ def test_step_result_report_is_json_serializable() -> None:
     }
 
 
+def test_active_constraint_is_not_collision_when_avoidance_is_disabled() -> None:
+    robot, q, ik = _panda()
+    result = ik.step(q, {"ee": robot.get_frame_pose("panda_hand")})
+    report = result.report()
+    assert ik.solver.get_collision_min_distance() < 0.0
+    assert report.active_constraint != "collision"
+
+
 def test_build_s0_status_maps_saturated_joint_indices() -> None:
     robot, q, ik = _panda()
     result = ik.step(q, {"ee": robot.get_frame_pose("panda_hand")})

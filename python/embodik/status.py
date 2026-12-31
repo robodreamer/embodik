@@ -237,6 +237,14 @@ def build_s0_status(
     saturated = _joint_names(robot, _as_list(getattr(raw, "saturated_joints", [])))
     min_distance = None
     active_constraint = None
+    configured_min = None
+    if solver is not None and hasattr(solver, "get_collision_min_distance"):
+        try:
+            configured = float(solver.get_collision_min_distance())
+        except Exception:
+            configured = -1.0
+        if configured >= 0.0:
+            configured_min = configured
     if solver is not None and hasattr(solver, "evaluate_min_collision_distance"):
         try:
             queried = solver.evaluate_min_collision_distance(getattr(result, "q", []))
@@ -244,7 +252,11 @@ def build_s0_status(
             queried = None
         if queried is not None:
             min_distance = float(queried)
-            active_constraint = "collision"
+    # Distance queries can succeed from robot geometry alone. Report collision
+    # as the active constraint only when avoidance is configured and the
+    # measured clearance is at or below that configured minimum.
+    if configured_min is not None and min_distance is not None and min_distance <= configured_min:
+        active_constraint = "collision"
     limits_applied = bool(getattr(raw, "limits_applied", False))
     if limits_applied and active_constraint is None:
         active_constraint = "joint_limits"

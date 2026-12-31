@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   successful solve is not a motion or hardware certificate. See
   `docs/s0_status.md` and `examples/17_s0_status_report.py`.
 
+### Fixed
+
+- `S0Status.active_constraint` reports `collision` only when collision
+  avoidance is configured and the measured clearance is at or below the
+  configured minimum.
+
 ## [0.26.0] - 2026-12-27
 
 ### Added

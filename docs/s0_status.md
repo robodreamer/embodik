@@ -18,7 +18,8 @@ A successful solve is **not** a motion or hardware certificate. See
 | `saturated_joints` | Joint names at velocity limits |
 | `limits_applied` | Whether limits were enforced |
 | `min_collision_distance_m` | From `evaluate_min_collision_distance`, or `null` |
-| `active_constraint` | `collision`, `joint_limits`, or `null` |
+| `active_constraint` | `collision` only when avoidance is configured and clearance is at or below the configured minimum; otherwise `joint_limits` or `null` |
+| `residuals` | `task_error` is per task. `pos_m` and `rot_rad` are the solver's primary pose errors and are attached to the first reported task |
 | `solve_ms` | Step solve time |
 | `schema_version` | Report schema version (`1`) |
 
