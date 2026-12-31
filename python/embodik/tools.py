@@ -163,15 +163,7 @@ def retarget_clip(payload: Mapping[str, Any]) -> dict[str, Any]:
         from .retarget import load_clip
     except ImportError:
         load_clip = None
-    if load_clip is not None and not isinstance(clip, Mapping):
-        loaded = load_clip(clip, mapping=mapping)
-        return {
-            "mapping": mapping,
-            "frames": loaded,
-            "targets": loaded,
-            "hardware_commanded": False,
-        }
-    if load_clip is not None and isinstance(clip, Mapping):
+    if load_clip is not None:
         loaded = load_clip(clip, mapping=mapping)
         return {
             "mapping": mapping,
