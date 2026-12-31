@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   extrapolates, and supports protected-prefix tail replace. See
   `docs/setpoint_stream.md` and `examples/16_setpoint_chunk_stream.py`.
 
+- Additive `StepResult.report()` / `embodik.status.S0Status` JSON summary of
+  existing solver diagnostics (status, residuals, saturated joints, limits,
+  minimum collision distance, stall and collision rejection counts, solve
+  time) plus typed reason codes and an edge-triggered `S0EventQueue`. A
+  successful solve is not a motion or hardware certificate. See
+  `docs/s0_status.md` and `examples/17_s0_status_report.py`.
+
 ## [0.26.0] - 2026-12-27
 
 ### Added

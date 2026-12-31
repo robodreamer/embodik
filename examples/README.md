@@ -1,6 +1,6 @@
 # EmbodiK examples
 
-Runnable scripts for the public IK workflows. Numbered files `01`–`16` are the
+Runnable scripts for the public IK workflows. Numbered files `01`–`17` are the
 maintained path; helpers live in `example_helpers/` and `utils/`.
 
 Install and copy the bundle with the
@@ -30,6 +30,7 @@ pixi run python examples/01_basic_ik_simple.py
 | [`14_collision_certified_bend.py`](14_collision_certified_bend.py) | Collision avoidance plus opt-in `.certified_bend()` acceptance/rejection |
 | [`15_action_space_adapter.py`](15_action_space_adapter.py) | Decode absolute and delta EE actions into `IK.step` targets |
 | [`16_setpoint_chunk_stream.py`](16_setpoint_chunk_stream.py) | Replay timestamped setpoint chunks through the IK control loop |
+| [`17_s0_status_report.py`](17_s0_status_report.py) | Print structured S0Status JSON from a Panda IK loop |
 
 Convenience-layer usage (`load_robot`, `IK`, `pose`) is documented in
 [Convenience API](../docs/api/easy.md). Library migration notes are in

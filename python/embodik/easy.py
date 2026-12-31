@@ -361,6 +361,24 @@ class StepResult:
     accepted: bool
     status: Any
     raw: Any
+    solver: Any | None = None
+    robot: Any | None = None
+    task_names: tuple[str, ...] | None = None
+
+    def report(self) -> Any:
+        """Return a JSON-serializable ``S0Status`` for this step.
+
+        A successful solve is not a motion or hardware certificate.
+        """
+
+        from .status import build_s0_status
+
+        return build_s0_status(
+            self,
+            solver=self.solver,
+            robot=self.robot,
+            task_names=self.task_names,
+        )
 
 
 class IK:
@@ -777,7 +795,15 @@ class IK:
         if self._gpu is not None:
             q_next, accepted, status, raw = self._gpu.step(q, targets, options)
             self.solver = self._gpu.solver
-            return StepResult(q=q_next, accepted=accepted, status=status, raw=raw)
+            return StepResult(
+                q=q_next,
+                accepted=accepted,
+                status=status,
+                raw=raw,
+                solver=self.solver,
+                robot=self.robot,
+                task_names=tuple(self._task_order),
+            )
 
         native = _native()
         q_current = _as_float_array(q).reshape(-1)
@@ -794,4 +820,12 @@ class IK:
             q_next = _as_float_array(raw.q_solution).reshape(-1).copy()
         else:
             q_next = q_current.copy()
-        return StepResult(q=q_next, accepted=accepted, status=raw.status, raw=raw)
+        return StepResult(
+            q=q_next,
+            accepted=accepted,
+            status=raw.status,
+            raw=raw,
+            solver=self.solver,
+            robot=self.robot,
+            task_names=tuple(self._task_order),
+        )

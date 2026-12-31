@@ -88,6 +88,13 @@ except ImportError:
     SetpointChunk = None
     TargetStream = None
 
+# Additive structured step report.
+S0Status = None
+try:
+    from .status import S0Status
+except ImportError:
+    S0Status = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False
@@ -273,6 +280,7 @@ __all__ = [
     "decode_action",
     "SetpointChunk",
     "TargetStream",
+    "S0Status",
     # Python utilities
     "get_pose_error_vector",
     "r2q",
