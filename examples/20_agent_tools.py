@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 
 import numpy as np
@@ -20,7 +21,17 @@ PANDA_SPEC = {
 }
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--max-steps", type=int, default=30)
+    args = parser.parse_args()
+    if args.max_steps < 1:
+        parser.error("--max-steps must be greater than zero")
+    return args
+
+
 def main() -> None:
+    args = parse_args()
     from robot_descriptions.panda_description import URDF_PATH
 
     robot = load_robot(URDF_PATH)
@@ -35,7 +46,7 @@ def main() -> None:
         "spec": PANDA_SPEC,
         "q": q.tolist(),
         "targets": {"ee": target.tolist()},
-        "max_steps": 30,
+        "max_steps": args.max_steps,
     }
     print(
         json.dumps(
