@@ -165,7 +165,20 @@ def retarget_clip(payload: Mapping[str, Any]) -> dict[str, Any]:
         load_clip = None
     if load_clip is not None and not isinstance(clip, Mapping):
         loaded = load_clip(clip, mapping=mapping)
-        return {"mapping": mapping, "targets": loaded, "hardware_commanded": False}
+        return {
+            "mapping": mapping,
+            "frames": loaded,
+            "targets": loaded,
+            "hardware_commanded": False,
+        }
+    if load_clip is not None and isinstance(clip, Mapping):
+        loaded = load_clip(clip, mapping=mapping)
+        return {
+            "mapping": mapping,
+            "frames": loaded,
+            "targets": loaded,
+            "hardware_commanded": False,
+        }
     if isinstance(clip, Mapping) and "frames" in clip:
         frames = clip["frames"]
     else:
