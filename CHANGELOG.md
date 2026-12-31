@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   successful solve is not a motion or hardware certificate. See
   `docs/s0_status.md` and `examples/17_s0_status_report.py`.
 
+- Tick-latency characterization harness
+  `scripts/benchmark_tick_latency.py` and measured easy-API numbers in
+  `docs/rates_and_latency.md` for Panda, G1, and RB-Y1. Measurement only;
+  no hard real-time claim.
+
 ### Fixed
 
 - `S0Status.active_constraint` reports `collision` only when collision

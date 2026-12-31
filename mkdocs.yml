@@ -104,6 +104,7 @@ nav:
     - Action-Space Adapter: actions.md
     - Setpoint Chunks and Streams: setpoint_stream.md
     - Structured S0 Status: s0_status.md
+    - Rates and Latency: rates_and_latency.md
     - GPU Whole-Body IK: gpu_solvers.md
   - Examples:
     - Overview: examples/index.md
