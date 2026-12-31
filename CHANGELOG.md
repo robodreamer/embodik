@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `examples/15_action_space_adapter.py`. Solver defaults and `IK.step` are
   unchanged.
 
+- Additive setpoint-chunk consumer `embodik.stream` (`SetpointChunk`,
+  `TargetStream`) that interpolates timestamped task-space chunks at the
+  control rate (linear position, SLERP on SO(3)), optionally slew-limits or
+  low-pass filters, holds then decays to a safe pose after `t_valid`, never
+  extrapolates, and supports protected-prefix tail replace. See
+  `docs/setpoint_stream.md` and `examples/16_setpoint_chunk_stream.py`.
+
 ## [0.26.0] - 2026-12-27
 
 ### Added

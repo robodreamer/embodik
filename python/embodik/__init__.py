@@ -79,6 +79,15 @@ except ImportError:
     ActionSpace = None
     decode_action = None
 
+# Additive chunk / stream consumer.
+SetpointChunk = None
+TargetStream = None
+try:
+    from .stream import SetpointChunk, TargetStream
+except ImportError:
+    SetpointChunk = None
+    TargetStream = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False
@@ -262,6 +271,8 @@ __all__ = [
     "pose",
     "ActionSpace",
     "decode_action",
+    "SetpointChunk",
+    "TargetStream",
     # Python utilities
     "get_pose_error_vector",
     "r2q",

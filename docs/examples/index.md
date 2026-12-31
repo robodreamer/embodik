@@ -38,6 +38,7 @@ the best starting points for users.
 - [`13_gpu_batched_relative_frames.py`](gpu_batched_relative_frames.md) — Headless G1 GPU batch on `IK(..., backend="gpu")` with torso-relative wrists; CUDA required, no CPU fallback
 - [`14_collision_certified_bend.py`](collision_certified_bend.md) — Collision avoidance plus opt-in `.certified_bend()` acceptance and rejection on CPU
 - [`15_action_space_adapter.py`](action_space_adapter.md) — Decode absolute and delta EE actions into `IK.step` targets
+- [`16_setpoint_chunk_stream.py`](setpoint_chunk_stream.md) — Replay timestamped setpoint chunks through the IK control loop
 
 Highlighted interactive examples use a shared solver runtime policy so example
 code stays focused on tasks, targets, and visualization while robust constraint

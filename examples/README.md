@@ -1,6 +1,6 @@
 # EmbodiK examples
 
-Runnable scripts for the public IK workflows. Numbered files `01`–`15` are the
+Runnable scripts for the public IK workflows. Numbered files `01`–`16` are the
 maintained path; helpers live in `example_helpers/` and `utils/`.
 
 Install and copy the bundle with the
@@ -29,6 +29,7 @@ pixi run python examples/01_basic_ik_simple.py
 | [`13_gpu_batched_relative_frames.py`](13_gpu_batched_relative_frames.py) | Headless G1 GPU batch on `IK(..., backend="gpu")` with torso-relative wrists (CUDA required; no CPU fallback) |
 | [`14_collision_certified_bend.py`](14_collision_certified_bend.py) | Collision avoidance plus opt-in `.certified_bend()` acceptance/rejection |
 | [`15_action_space_adapter.py`](15_action_space_adapter.py) | Decode absolute and delta EE actions into `IK.step` targets |
+| [`16_setpoint_chunk_stream.py`](16_setpoint_chunk_stream.py) | Replay timestamped setpoint chunks through the IK control loop |
 
 Convenience-layer usage (`load_robot`, `IK`, `pose`) is documented in
 [Convenience API](../docs/api/easy.md). Library migration notes are in

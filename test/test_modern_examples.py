@@ -19,6 +19,7 @@ EXAMPLE_SCRIPTS = (
     EXAMPLES / "13_gpu_batched_relative_frames.py",
     EXAMPLES / "14_collision_certified_bend.py",
     EXAMPLES / "15_action_space_adapter.py",
+    EXAMPLES / "16_setpoint_chunk_stream.py",
 )
 
 
@@ -116,6 +117,15 @@ def test_gpu_batched_relative_frames_fail_closed_or_run() -> None:
     assert result.returncode == 0, combined
     assert "references=" in result.stdout
     assert "torso_link" in result.stdout
+
+
+def test_setpoint_chunk_stream_headless() -> None:
+    pytest.importorskip("robot_descriptions.panda_description")
+    result = _run_example(EXAMPLES / "16_setpoint_chunk_stream.py", "--steps", "20")
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert "steps=20" in result.stdout
+    assert "expire_status=" in result.stdout
 
 
 def test_action_space_adapter_headless() -> None:
