@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `S0Status.active_constraint` reports `collision` only when collision
   avoidance is configured and the measured clearance is at or below the
   configured minimum.
+- `import embodik` now exposes the `embodik.tools` submodule instead of
+  binding the name to `None`.
 
 ## [0.26.0] - 2026-12-27
 

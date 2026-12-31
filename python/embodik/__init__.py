@@ -112,9 +112,8 @@ except ImportError:
     load_task_spec = None
 
 # Additive dry-run agent tools. Import the submodule; keep the package thin.
-tools = None
 try:
-    from . import tools
+    from . import tools as tools
 except ImportError:
     tools = None
 

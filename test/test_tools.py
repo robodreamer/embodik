@@ -39,6 +39,13 @@ def _panda_payload(max_steps: int = 40) -> dict:
     }
 
 
+def test_import_embodik_exposes_tools_submodule() -> None:
+    import embodik
+
+    assert embodik.tools is not None
+    assert hasattr(embodik.tools, "check_feasibility")
+
+
 def test_describe_robot_lists_panda_joints() -> None:
     pytest.importorskip("robot_descriptions.panda_description")
     from robot_descriptions.panda_description import URDF_PATH
