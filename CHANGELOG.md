@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   collision settings, and `dt`. Validation errors name the failing field.
   See `docs/task_spec.md` and `examples/19_task_spec.py`.
 
+- Dry-run agent tools `embodik.tools` (`describe_robot`, `check_feasibility`,
+  `solve_ik`, `retarget_clip`) with JSON in and JSON out. Optional
+  `embodik[mcp]` extra. Tools never command hardware. See `docs/agent_tools.md`
+  and `examples/20_agent_tools.py`.
+
 ### Fixed
 
 - `S0Status.active_constraint` reports `collision` only when collision

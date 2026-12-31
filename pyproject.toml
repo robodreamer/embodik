@@ -92,6 +92,10 @@ teleop = [
 descriptions = [
     "robot_descriptions>=1.0.0",
 ]
+# Optional MCP extra. Tools themselves need only the core package.
+mcp = [
+    "mcp>=1.0",
+]
 # GPU acceleration via CusADi (requires CUDA + manual cusadi installation)
 gpu = [
     "casadi>=3.6.0",

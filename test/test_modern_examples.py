@@ -23,6 +23,7 @@ EXAMPLE_SCRIPTS = (
     EXAMPLES / "17_s0_status_report.py",
     EXAMPLES / "18_tick_logger.py",
     EXAMPLES / "19_task_spec.py",
+    EXAMPLES / "20_agent_tools.py",
 )
 
 
@@ -120,6 +121,15 @@ def test_gpu_batched_relative_frames_fail_closed_or_run() -> None:
     assert result.returncode == 0, combined
     assert "references=" in result.stdout
     assert "torso_link" in result.stdout
+
+
+def test_agent_tools_headless() -> None:
+    pytest.importorskip("robot_descriptions.panda_description")
+    result = _run_example(EXAMPLES / "20_agent_tools.py")
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert '"hardware_commanded": false' in result.stdout
+    assert '"reachable"' in result.stdout
 
 
 def test_task_spec_headless() -> None:

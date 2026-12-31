@@ -111,6 +111,13 @@ except ImportError:
     TaskSpec = None
     load_task_spec = None
 
+# Additive dry-run agent tools. Import the submodule; keep the package thin.
+tools = None
+try:
+    from . import tools
+except ImportError:
+    tools = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False

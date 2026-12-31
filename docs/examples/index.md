@@ -42,6 +42,7 @@ the best starting points for users.
 - [`17_s0_status_report.py`](s0_status_report.md) — Print structured S0Status JSON from a Panda IK loop
 - [`18_tick_logger.py`](tick_logger.md) — Write versioned JSONL ticks from a Panda IK loop
 - [`19_task_spec.py`](task_spec.md) — Build a Panda IK loop from a JSON TaskSpec
+- [`20_agent_tools.py`](agent_tools.md) — Call dry-run agent tools and print JSON
 
 Highlighted interactive examples use a shared solver runtime policy so example
 code stays focused on tasks, targets, and visualization while robust constraint

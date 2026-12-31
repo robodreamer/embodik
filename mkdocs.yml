@@ -107,6 +107,7 @@ nav:
     - Rates and Latency: rates_and_latency.md
     - Versioned Tick Log: tick_log.md
     - TaskSpec: task_spec.md
+    - Agent Tools: agent_tools.md
     - GPU Whole-Body IK: gpu_solvers.md
   - Examples:
     - Overview: examples/index.md
@@ -135,6 +136,7 @@ nav:
       - S0 Status Report: examples/s0_status_report.md
       - Tick Logger: examples/tick_logger.md
       - TaskSpec: examples/task_spec.md
+      - Agent Tools: examples/agent_tools.md
     - API walkthroughs:
       - RobotModel Usage: examples/robot_model_usage.md
       - Visualization: examples/visualization_examples.md
@@ -150,6 +152,7 @@ nav:
     - S0 Status: api/status.md
     - Tick Log: api/tick_log.md
     - TaskSpec: api/task_spec.md
+    - Agent Tools: api/tools.md
     - Utilities: api/utils.md
     - Visualization: api/visualization.md
   - Development: development.md
