@@ -56,7 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recorded-clip retarget loader `embodik.retarget.load_clip` for `.json` /
   `.npz` body-pose clips, plus an optional ROS 2 bridge example
   (`examples/22_ros2_ik_bridge.py`) that stays outside core and never talks
-  to hardware drivers directly. See `docs/retarget_and_ros2.md`.
+  to hardware drivers directly. The live node publishes JointState on
+  `embodik/joint_preview` by default; command-topic publishing requires
+  `--publish-commands`, `--command-topic`, or `publish_commands:=true`.
+  See `docs/retarget_and_ros2.md`.
 
 ### Fixed
 
@@ -65,6 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configured minimum.
 - `import embodik` now exposes the `embodik.tools` submodule instead of
   binding the name to `None`.
+- The optional ROS 2 IK bridge example publishes JointState on
+  `embodik/joint_preview` by default. Publishing on a command topic requires
+  an explicit opt-in and logs a warning.
 
 ## [0.26.0] - 2026-12-27
 

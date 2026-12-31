@@ -44,7 +44,7 @@ the best starting points for users.
 - [`19_task_spec.py`](task_spec.md) — Build a Panda IK loop from a JSON TaskSpec
 - [`20_agent_tools.py`](agent_tools.md) — Call dry-run agent tools and print JSON
 - [`21_retarget_clip_loader.py`](retarget_clip_loader.md) — Load a recorded G1 clip into mapped frame targets
-- [`22_ros2_ik_bridge.py`](ros2_ik_bridge.md) — Optional ROS 2 IK bridge (`--dry-run` needs no ROS 2)
+- [`22_ros2_ik_bridge.py`](ros2_ik_bridge.md) — Optional ROS 2 IK bridge. Default JointState topic is the preview topic `embodik/joint_preview`; command publishing is opt-in. `--dry-run` needs no ROS 2
 
 Highlighted interactive examples use a shared solver runtime policy so example
 code stays focused on tasks, targets, and visualization while robust constraint
