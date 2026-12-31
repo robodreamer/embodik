@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/rates_and_latency.md` for Panda, G1, and RB-Y1. Measurement only;
   no hard real-time claim.
 
+- Versioned JSONL tick logger `embodik.TickLogger` that records raw and
+  filtered targets, `q` before and after, the command, and `S0Status`. See
+  `docs/tick_log.md` and `examples/18_tick_logger.py`.
+
 ### Fixed
 
 - `S0Status.active_constraint` reports `collision` only when collision

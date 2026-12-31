@@ -95,6 +95,13 @@ try:
 except ImportError:
     S0Status = None
 
+# Additive versioned tick logger.
+TickLogger = None
+try:
+    from .tick_log import TickLogger
+except ImportError:
+    TickLogger = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False
@@ -281,6 +288,7 @@ __all__ = [
     "SetpointChunk",
     "TargetStream",
     "S0Status",
+    "TickLogger",
     # Python utilities
     "get_pose_error_vector",
     "r2q",

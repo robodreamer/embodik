@@ -21,6 +21,7 @@ EXAMPLE_SCRIPTS = (
     EXAMPLES / "15_action_space_adapter.py",
     EXAMPLES / "16_setpoint_chunk_stream.py",
     EXAMPLES / "17_s0_status_report.py",
+    EXAMPLES / "18_tick_logger.py",
 )
 
 
@@ -118,6 +119,16 @@ def test_gpu_batched_relative_frames_fail_closed_or_run() -> None:
     assert result.returncode == 0, combined
     assert "references=" in result.stdout
     assert "torso_link" in result.stdout
+
+
+def test_tick_logger_headless(tmp_path: Path) -> None:
+    pytest.importorskip("robot_descriptions.panda_description")
+    out = tmp_path / "ticks.jsonl"
+    result = _run_example(EXAMPLES / "18_tick_logger.py", "--steps", "4", "--out", str(out))
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert out.exists()
+    assert "wrote 4 ticks" in result.stdout
 
 
 def test_s0_status_report_headless() -> None:

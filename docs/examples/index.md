@@ -40,6 +40,7 @@ the best starting points for users.
 - [`15_action_space_adapter.py`](action_space_adapter.md) — Decode absolute and delta EE actions into `IK.step` targets
 - [`16_setpoint_chunk_stream.py`](setpoint_chunk_stream.md) — Replay timestamped setpoint chunks through the IK control loop
 - [`17_s0_status_report.py`](s0_status_report.md) — Print structured S0Status JSON from a Panda IK loop
+- [`18_tick_logger.py`](tick_logger.md) — Write versioned JSONL ticks from a Panda IK loop
 
 Highlighted interactive examples use a shared solver runtime policy so example
 code stays focused on tasks, targets, and visualization while robust constraint
