@@ -117,6 +117,13 @@ try:
 except ImportError:
     tools = None
 
+# Additive recorded-clip retarget loader.
+load_clip = None
+try:
+    from .retarget import load_clip
+except ImportError:
+    load_clip = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False
@@ -306,6 +313,7 @@ __all__ = [
     "TickLogger",
     "TaskSpec",
     "load_task_spec",
+    "load_clip",
     # Python utilities
     "get_pose_error_vector",
     "r2q",

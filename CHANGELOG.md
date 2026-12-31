@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embodik[mcp]` extra. Tools never command hardware. See `docs/agent_tools.md`
   and `examples/20_agent_tools.py`.
 
+- Recorded-clip retarget loader `embodik.retarget.load_clip` for `.json` /
+  `.npz` body-pose clips, plus an optional ROS 2 bridge example
+  (`examples/22_ros2_ik_bridge.py`) that stays outside core and never talks
+  to hardware drivers directly. See `docs/retarget_and_ros2.md`.
+
 ### Fixed
 
 - `S0Status.active_constraint` reports `collision` only when collision

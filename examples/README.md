@@ -1,6 +1,6 @@
 # EmbodiK examples
 
-Runnable scripts for the public IK workflows. Numbered files `01`–`20` are the
+Runnable scripts for the public IK workflows. Numbered files `01`–`22` are the
 maintained path; helpers live in `example_helpers/` and `utils/`.
 
 Install and copy the bundle with the
@@ -34,6 +34,8 @@ pixi run python examples/01_basic_ik_simple.py
 | [`18_tick_logger.py`](18_tick_logger.py) | Write versioned JSONL ticks from a Panda IK loop |
 | [`19_task_spec.py`](19_task_spec.py) | Build a Panda IK loop from a JSON TaskSpec |
 | [`20_agent_tools.py`](20_agent_tools.py) | Call dry-run agent tools and print JSON |
+| [`21_retarget_clip_loader.py`](21_retarget_clip_loader.py) | Load a recorded G1 clip into mapped frame targets |
+| [`22_ros2_ik_bridge.py`](22_ros2_ik_bridge.py) | Optional ROS 2 IK bridge (`--dry-run` needs no ROS 2) |
 
 Convenience-layer usage (`load_robot`, `IK`, `pose`) is documented in
 [Convenience API](../docs/api/easy.md). Library migration notes are in

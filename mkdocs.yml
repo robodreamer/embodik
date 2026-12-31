@@ -108,6 +108,7 @@ nav:
     - Versioned Tick Log: tick_log.md
     - TaskSpec: task_spec.md
     - Agent Tools: agent_tools.md
+    - Retarget and ROS 2: retarget_and_ros2.md
     - GPU Whole-Body IK: gpu_solvers.md
   - Examples:
     - Overview: examples/index.md
@@ -137,6 +138,8 @@ nav:
       - Tick Logger: examples/tick_logger.md
       - TaskSpec: examples/task_spec.md
       - Agent Tools: examples/agent_tools.md
+      - Retarget Clip Loader: examples/retarget_clip_loader.md
+      - ROS 2 IK Bridge: examples/ros2_ik_bridge.md
     - API walkthroughs:
       - RobotModel Usage: examples/robot_model_usage.md
       - Visualization: examples/visualization_examples.md
@@ -153,6 +156,7 @@ nav:
     - Tick Log: api/tick_log.md
     - TaskSpec: api/task_spec.md
     - Agent Tools: api/tools.md
+    - Retarget: api/retarget.md
     - Utilities: api/utils.md
     - Visualization: api/visualization.md
   - Development: development.md

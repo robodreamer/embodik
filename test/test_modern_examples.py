@@ -24,6 +24,8 @@ EXAMPLE_SCRIPTS = (
     EXAMPLES / "18_tick_logger.py",
     EXAMPLES / "19_task_spec.py",
     EXAMPLES / "20_agent_tools.py",
+    EXAMPLES / "21_retarget_clip_loader.py",
+    EXAMPLES / "22_ros2_ik_bridge.py",
 )
 
 
@@ -121,6 +123,14 @@ def test_gpu_batched_relative_frames_fail_closed_or_run() -> None:
     assert result.returncode == 0, combined
     assert "references=" in result.stdout
     assert "torso_link" in result.stdout
+
+
+def test_retarget_clip_loader_headless() -> None:
+    result = _run_example(EXAMPLES / "21_retarget_clip_loader.py")
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert '"frames": 4' in result.stdout
+    assert "right_wrist_yaw_link" in result.stdout
 
 
 def test_agent_tools_headless() -> None:
