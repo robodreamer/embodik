@@ -37,6 +37,7 @@ the best starting points for users.
 - [`12_mujoco_teleop_loop.py`](mujoco_teleop_loop.md) — MuJoCo streaming-target IK loop on `load_robot` / `IK` / `pose` (`mujoco` optional)
 - [`13_gpu_batched_relative_frames.py`](gpu_batched_relative_frames.md) — Headless G1 GPU batch on `IK(..., backend="gpu")` with torso-relative wrists; CUDA required, no CPU fallback
 - [`14_collision_certified_bend.py`](collision_certified_bend.md) — Collision avoidance plus opt-in `.certified_bend()` acceptance and rejection on CPU
+- [`15_action_space_adapter.py`](action_space_adapter.md) — Decode absolute and delta EE actions into `IK.step` targets
 
 Highlighted interactive examples use a shared solver runtime policy so example
 code stays focused on tasks, targets, and visualization while robust constraint

@@ -18,6 +18,7 @@ EXAMPLE_SCRIPTS = (
     EXAMPLES / "12_mujoco_teleop_loop.py",
     EXAMPLES / "13_gpu_batched_relative_frames.py",
     EXAMPLES / "14_collision_certified_bend.py",
+    EXAMPLES / "15_action_space_adapter.py",
 )
 
 
@@ -115,6 +116,15 @@ def test_gpu_batched_relative_frames_fail_closed_or_run() -> None:
     assert result.returncode == 0, combined
     assert "references=" in result.stdout
     assert "torso_link" in result.stdout
+
+
+def test_action_space_adapter_headless() -> None:
+    pytest.importorskip("robot_descriptions.panda_description")
+    result = _run_example(EXAMPLES / "15_action_space_adapter.py", "--steps", "8")
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert "action space:" in result.stdout
+    assert "step=8" in result.stdout
 
 
 def test_collision_certified_bend_headless() -> None:

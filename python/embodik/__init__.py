@@ -70,6 +70,15 @@ except ImportError:
     load_robot = None
     pose = None
 
+# Additive action-space adapter (policy / teleop actions -> IK.step targets).
+ActionSpace = None
+decode_action = None
+try:
+    from .actions import ActionSpace, decode_action
+except ImportError:
+    ActionSpace = None
+    decode_action = None
+
 # Export visualization classes (optional)
 # Default to direct Viser visualization (no pip pinocchio dependency)
 _visualization_available = False
@@ -251,6 +260,8 @@ __all__ = [
     "StepResult",
     "load_robot",
     "pose",
+    "ActionSpace",
+    "decode_action",
     # Python utilities
     "get_pose_error_vector",
     "r2q",

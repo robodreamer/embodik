@@ -36,6 +36,10 @@ result = ik.step(q, {"ee": embodik.pose(robot.get_frame_pose("tool"))})
 q = result.q
 ```
 
+Policy and teleop action vectors can be converted to those pose targets with
+the additive [action-space adapter](actions.md) (`decode_action`); `IK.step`
+itself is unchanged.
+
 The default backend is CPU. Pass `backend="gpu"` to use the same fluent
 `.frame()` / `.step()` dict-target API on `GpuWbcMultiFrameSolver`. `backend`
 is case-insensitive (`"cpu"` or `"gpu"`). GPU mode is explicit and fails closed

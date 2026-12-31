@@ -101,6 +101,7 @@ nav:
     - Centroidal Stability: centroidal_stability.md
     - Collision Constraints & Tuning: collision_constraints.md
     - Working with Transforms: transforms.md
+    - Action-Space Adapter: actions.md
     - GPU Whole-Body IK: gpu_solvers.md
   - Examples:
     - Overview: examples/index.md
@@ -124,6 +125,7 @@ nav:
       - Viser Gizmo Quickstart: examples/viser_gizmo_quickstart.md
       - MuJoCo Teleop Loop: examples/mujoco_teleop_loop.md
       - Collision Certified Bend: examples/collision_certified_bend.md
+      - Action-Space Adapter: examples/action_space_adapter.md
     - API walkthroughs:
       - RobotModel Usage: examples/robot_model_usage.md
       - Visualization: examples/visualization_examples.md
@@ -134,6 +136,7 @@ nav:
     - Tasks: api/tasks.md
     - Transforms: api/transforms.md
     - Convenience API: api/easy.md
+    - Action-Space Adapter: api/actions.md
     - Utilities: api/utils.md
     - Visualization: api/visualization.md
   - Development: development.md

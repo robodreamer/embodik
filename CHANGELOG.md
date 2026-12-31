@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Additive action-space adapter `embodik.actions` (`ActionSpace`, `decode_action`,
+  `apply_pose_delta`) that converts absolute poses, base-frame deltas,
+  end-effector-frame deltas anchored at prediction time, relative-frame
+  targets, rotvec / rot6d / quaternion encodings, and optional gripper
+  channels into the pose targets `IK.step` already accepts. Declared
+  conventions (metres, radians, default `wxyz`) are unit-tested. The Seer
+  helper `apply_controller_delta` now calls the public delta helper and keeps
+  the previous world-frame behaviour. See `docs/actions.md` and
+  `examples/15_action_space_adapter.py`. Solver defaults and `IK.step` are
+  unchanged.
+
 ## [0.26.0] - 2026-12-27
 
 ### Added

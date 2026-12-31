@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional, Tuple
 import numpy as np
 
 from embodik import Rt, q2r, r2q
+from embodik.actions import apply_pose_delta
 
 DEFAULT_SEER_CONTROLLER_PORT = "/dev/ttyUSB0"
 DEFAULT_TELEOP_SCALE_FACTOR = 1.5
@@ -309,15 +310,16 @@ def apply_controller_delta(
 ) -> Rt:
     """Apply a Seer relative pose delta to a robot/world target pose."""
 
-    delta_xyzw = np.array(
-        [delta_wxyz[1], delta_wxyz[2], delta_wxyz[3], delta_wxyz[0]],
-        dtype=float,
+    matrix = apply_pose_delta(
+        base_pose,
+        delta_pos,
+        delta_wxyz,
+        frame="base",
+        scale=scale,
+        rotation="quat",
+        quaternion_order="wxyz",
     )
-    delta_R = q2r(delta_xyzw, order="xyzs")
-    return Rt(
-        R=delta_R @ np.asarray(base_pose.rotation, dtype=float),
-        t=np.asarray(base_pose.translation, dtype=float) + float(scale) * np.asarray(delta_pos, dtype=float),
-    )
+    return Rt(R=matrix[:3, :3], t=matrix[:3, 3])
 
 
 def pose_position_wxyz(pose: Any) -> tuple[np.ndarray, np.ndarray]:
