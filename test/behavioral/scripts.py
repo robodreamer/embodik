@@ -63,13 +63,17 @@ def dual_shift(iteration: int) -> Vec3:
 
 
 def circle_bimanual(iteration: int, *, side: str = "left") -> Vec3:
-    """6 cm xz circle; left and right run in opposite directions."""
+    """6 cm xz circle starting on-path (no 60 mm first-step jump).
+
+    Phase is written so iteration 0 is the home pose (offset 0). The circle is
+    centered at home - [radius, 0, 0]; left and right run opposite in z.
+    """
     period = 150
     radius = 0.06
     phase = 2.0 * math.pi * (iteration / period)
     sign = 1.0 if side == "left" else -1.0
     return np.array(
-        [radius * math.cos(phase), 0.0, sign * radius * math.sin(phase)],
+        [radius * (math.cos(phase) - 1.0), 0.0, sign * radius * math.sin(phase)],
         dtype=float,
     )
 

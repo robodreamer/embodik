@@ -42,12 +42,17 @@ ACCEPTED = {
 }
 
 
-def _step_options() -> embodik.PositionStepOptions:
+def _step_options(
+    *,
+    max_steps: int = 1,
+    adaptive_dt: bool | None = None,
+) -> embodik.PositionStepOptions:
     opts = embodik.PositionStepOptions()
     opts.position_gain = DEFAULT_POS_GAIN
     opts.orientation_gain = DEFAULT_ROT_GAIN
-    opts.max_steps = 1
-    opts.adaptive_dt = DEFAULT_ADAPTIVE_DT
+    opts.max_steps = int(max_steps)
+    # None → ik_common default (True). Example 04 leaves the C++ default (False).
+    opts.adaptive_dt = DEFAULT_ADAPTIVE_DT if adaptive_dt is None else bool(adaptive_dt)
     opts.adaptive_dt_max_scale = DEFAULT_ADAPTIVE_DT_MAX_SCALE
     opts.adaptive_dt_reference_distance = DEFAULT_ADAPTIVE_DT_REFERENCE_DISTANCE
     return opts
@@ -144,7 +149,9 @@ def run_panda_tracking(
     home_t = np.asarray(home_pose.translation, dtype=float).copy()
     home_R = np.asarray(home_pose.rotation, dtype=float).copy()
     metrics = RunMetrics()
-    step_opts = _step_options()
+    # Example 04 never sets adaptive_dt on CPU PositionStepOptions, so it keeps
+    # the C++ default (False). Adaptive dt under-measures com_shift slack.
+    step_opts = _step_options(adaptive_dt=(False if com else None))
     q_prev = q.copy()
 
     for iteration in range(iterations):
@@ -332,7 +339,8 @@ def run_bimanual(variant: str = "sg2", iterations: int = 420) -> RunMetrics:
     left_R = np.asarray(left0.rotation, dtype=float).copy()
     right_R = np.asarray(right0.rotation, dtype=float).copy()
     metrics = RunMetrics()
-    step_opts = _step_options()
+    # Example 06 default IK Iterations slider is 2.
+    step_opts = _step_options(max_steps=2)
     q_prev = q.copy()
     left_errors: list[float] = []
     right_errors: list[float] = []
@@ -476,7 +484,7 @@ def run_bimanual_rby1(iterations: int = 420) -> RunMetrics:
     left_R = np.asarray(left0.rotation, dtype=float).copy()
     right_R = np.asarray(right0.rotation, dtype=float).copy()
     metrics = RunMetrics()
-    step_opts = _step_options()
+    step_opts = _step_options(max_steps=2)
     q_prev = q.copy()
     left_errors: list[float] = []
     right_errors: list[float] = []
@@ -518,7 +526,7 @@ def run_bimanual_rby1(iterations: int = 420) -> RunMetrics:
     return metrics
 
 
-def run_g1_arms(iterations: int = 150) -> RunMetrics:
+def run_g1_arms(iterations: int = 420) -> RunMetrics:
     from examples.example_helpers.g1_ik_runtime import _apply_g1_soft_knee_seed
     from examples.example_helpers.g1_model_utils import (
         create_g1_robot_model,
