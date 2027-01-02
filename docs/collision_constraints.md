@@ -269,14 +269,11 @@ separately from harness **Hold%** / **Back%**. Do not treat a safety hold as a s
 ## Examples and diagnostics
 
 - Runnable demo: [Collision-Aware IK Example](examples/collision_aware_ik.md)
+  (`examples/02_collision_aware_IK.py`)
 - Recovery policy overview: [Solver Robustness & Recovery](solver_robustness.md)
 - Guide map: [Guides overview](guides/index.md)
-
-```bash
-pixi run python scripts/diagnose_collision_pair_membership.py torso_link right_bicep_yaw_link
-pixi run python scripts/prove_sweep_collision_metric.py
-pixi run python scripts/validate_wbc_segments.py
-```
+- For live clearance inspection during solving, use
+  `solver.evaluate_collision_pair_distances(q)` (see the next section).
 
 ## Fresh per-pair endpoint evaluation
 
