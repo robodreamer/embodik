@@ -140,14 +140,16 @@ issues:
 
 | Examples | First packaged release | Notes |
 | --- | --- | --- |
-| `01`–`09`, `14` | `0.26.0` (and earlier for the oldest demos) | Present in the `embodik-examples --copy` bundle of 0.26.0 |
-| `10`–`13` | `0.26.0` | GPU examples need `embodik[gpu-wbc]` + CUDA; see [GPU WBC](../gpu_solvers.md) |
+| `01`–`09` | `0.26.0` (and earlier for the oldest demos) | Present in the `embodik-examples --copy` bundle of 0.26.0 |
+| `10` | `0.23.1` | GPU example; needs `embodik[gpu-wbc]` + CUDA; see [GPU WBC](../gpu_solvers.md) |
+| `11`–`14` | `0.26.0` | Example 13 is GPU-only (`embodik[gpu-wbc]` + CUDA) |
 | `15`–`22` | next release after `0.26.0` | On `main` now; absent from the 0.26.0 wheel/bundle. Use a source checkout of `main` until that release |
 
 G1 visual meshes (`examples/assets/g1/visual/meshes/*.STL`) and
 `examples/harnesses/` ship in the example bundle starting with the same next
 release, so pip users can run example 07 with visuals and the documented
-headless smoke flags.
+headless smoke flags. Linux 0.26.0 wheels omitted the uppercase meshes;
+macOS 0.26.0 wheels and the sdist already included them.
 
 ## 🧰 Example Helpers
 

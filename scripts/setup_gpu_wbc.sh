@@ -23,9 +23,17 @@ if [[ ! -f "${newton_dir}/pyproject.toml" ]]; then
   git clone --depth 1 --branch "${newton_ref}" https://github.com/newton-physics/newton.git "${newton_dir}"
 else
   echo "Using existing Newton checkout at ${newton_dir}"
-  if git -C "${newton_dir}" rev-parse --verify HEAD >/dev/null 2>&1; then
-    current="$(git -C "${newton_dir}" describe --tags --exact-match 2>/dev/null || git -C "${newton_dir}" rev-parse --short HEAD)"
-    echo "  current ref: ${current} (override with NEWTON_DIR / NEWTON_REF)"
+  if ! git -C "${newton_dir}" rev-parse --verify HEAD >/dev/null 2>&1; then
+    echo "Newton checkout at ${newton_dir} is not a git repository." >&2
+    echo "Remove it or set NEWTON_DIR to a checkout of ${newton_ref}." >&2
+    exit 1
+  fi
+  current="$(git -C "${newton_dir}" describe --tags --exact-match 2>/dev/null || git -C "${newton_dir}" rev-parse --short HEAD)"
+  echo "  current ref: ${current} (override with NEWTON_DIR / NEWTON_REF)"
+  if [[ "${current}" != "${newton_ref}" ]]; then
+    echo "Existing Newton checkout is ${current}, expected ${newton_ref}." >&2
+    echo "Check out ${newton_ref}, point NEWTON_DIR at a matching tree, or set NEWTON_REF." >&2
+    exit 1
   fi
 fi
 

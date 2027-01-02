@@ -95,6 +95,7 @@ def run_panda_tracking(
     ee = solver.add_frame_task("ee_task", frame)
     ee.priority = 0
     ee.weight = 1.0
+    # Example 02 uses SCALE; 01/03/04 keep SCALE_ELASTIC.
     ee.solve_mode = embodik.TaskSolveMode.SCALE_ELASTIC
     posture = solver.add_posture_task("posture")
     posture.priority = 1
@@ -176,6 +177,57 @@ def run_panda_tracking(
                     normal /= nn
                 slacks.append(float(np.dot(normal, v0 - com_xy)))
             metrics.add_com_slack(min(slacks) if slacks else 0.0)
+        q_prev = q.copy()
+    return metrics
+
+
+def run_example02_inward_collision(iterations: int = 420) -> RunMetrics:
+    """Drive example 02's backend with the GUI defaults on ``inward_collision``.
+
+    This is the path that currently overshoots joint limits (~0.019 rad on the
+    headless backend; the examples-check report measured 0.0105 rad on the
+    interactive Viser loop). Do not clip or hide that overshoot here.
+    """
+    import importlib
+
+    collision_mod = importlib.import_module("02_collision_aware_IK")
+    cfg = collision_mod.resolve_robot_configuration("panda")
+    backend = collision_mod.embodiKBackend(cfg)
+    backend.enable_self_collision(True)
+    home = backend.get_pose()
+    home_t = np.asarray(home.translation, dtype=float).copy()
+    home_R = np.asarray(home.rotation, dtype=float).copy()
+    metrics = RunMetrics()
+    q_prev = np.asarray(backend.q, dtype=float).copy()
+    exclude_pairs = tuple(cfg.collision_exclusions or ())
+
+    for iteration in range(iterations):
+        offset = scripts.inward_collision(iteration)
+        target = embodik.Rt(R=home_R, t=home_t + offset)
+        backend.solve_step(
+            target,
+            DEFAULT_POS_GAIN,
+            DEFAULT_ROT_GAIN,
+            list(range(backend.arm_dofs)),
+            backend.default_full.copy(),
+            DEFAULT_NULLSPACE_GAIN,
+            DEFAULT_NULLSPACE_ENABLED,
+            ee_mode="SCALE_ELASTIC",
+            ee_fallback=False,
+            max_steps=1,
+            adaptive_dt=DEFAULT_ADAPTIVE_DT,
+            adaptive_dt_max_scale=DEFAULT_ADAPTIVE_DT_MAX_SCALE,
+            adaptive_dt_reference_distance=DEFAULT_ADAPTIVE_DT_REFERENCE_DISTANCE,
+        )
+        q = np.asarray(backend.q, dtype=float)
+        metrics.add_pose_error(
+            float(
+                np.linalg.norm(backend.robot.get_frame_pose(cfg.target_link).translation - target.t)
+            )
+        )
+        metrics.add_joint_limit_violation(joint_limit_violation(backend.robot, q))
+        metrics.add_step_jump(configuration_jump(backend.robot, q_prev, q))
+        metrics.add_clearance(min_collision_clearance(backend.robot, exclude_pairs))
         q_prev = q.copy()
     return metrics
 

@@ -8,6 +8,7 @@ and no RNG.
 from __future__ import annotations
 
 import importlib.util
+import math
 import os
 import re
 import subprocess
@@ -59,6 +60,13 @@ def _mm(metres: float) -> float:
 # ---------------------------------------------------------------------------
 
 
+def _is_lfs_pointer(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size > 1024:
+        return False
+    head = path.read_text(encoding="utf-8", errors="ignore")
+    return head.startswith("version https://git-lfs.github.com/spec/v1")
+
+
 def test_packaging_includes_g1_uppercase_stl_and_harnesses() -> None:
     cmake = (REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
     assert 'PATTERN "*.STL"' in cmake
@@ -67,10 +75,39 @@ def test_packaging_includes_g1_uppercase_stl_and_harnesses() -> None:
     assert "prune examples/harnesses" not in manifest
     meshes = list((EXAMPLES / "assets/g1/visual/meshes").glob("*.STL"))
     assert len(meshes) == 93
+    for mesh in meshes:
+        assert not _is_lfs_pointer(mesh), f"{mesh.name} is still a Git LFS pointer"
+        assert mesh.stat().st_size > 1024
+    assert (EXAMPLES / "assets/g1/visual/LICENSE").is_file()
     assert (EXAMPLES / "harnesses/g1_headless_harnesses.py").is_file()
     for index in range(15, 23):
         matches = list(EXAMPLES.glob(f"{index}_*.py"))
         assert matches, f"example {index} missing from source tree"
+
+
+def test_custom_g1_urdf_keeps_its_mesh_paths(tmp_path: Path) -> None:
+    from examples.example_helpers.g1_model_utils import prepare_g1_viewer_urdf_path
+
+    custom = tmp_path / "custom_g1.urdf"
+    custom.write_text(
+        """<?xml version="1.0"?>
+<robot name="custom_g1">
+  <link name="base">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/custom_link.STL"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>
+""",
+        encoding="utf-8",
+    )
+    prepared = prepare_g1_viewer_urdf_path(custom)
+    text = prepared.read_text(encoding="utf-8")
+    assert 'filename="meshes/custom_link.STL"' in text
+    bundled_meshes = (EXAMPLES / "assets/g1/visual/meshes").resolve().as_posix()
+    assert bundled_meshes not in text
 
 
 def test_gpu_wbc_extra_pins_newton_and_warp() -> None:
@@ -87,9 +124,30 @@ def test_gpu_wbc_extra_pins_newton_and_warp() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _readme_quickstart_source() -> str:
+    text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    marker = "## 🚀 Quick Start"
+    start = text.index(marker)
+    fence = text.index("```python", start)
+    body_start = text.index("\n", fence) + 1
+    body_end = text.index("```", body_start)
+    return text[body_start:body_end]
+
+
 def test_t0_readme_quickstart_snippet() -> None:
     pytest.importorskip("robot_descriptions.panda_description")
     from behavioral.drivers import run_quickstart_snippet
+
+    snippet = _readme_quickstart_source()
+    result = subprocess.run(
+        [sys.executable, "-c", snippet],
+        cwd=REPO_ROOT,
+        text=True,
+        capture_output=True,
+        timeout=120.0,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
 
     err = run_quickstart_snippet(50)
     assert err * 1e3 <= 15.0, f"quickstart final error {err * 1e3:.2f} mm"
@@ -121,19 +179,36 @@ def test_t2_basic_ik_far_reach() -> None:
 
 
 def test_t3_collision_inward_push() -> None:
-    from behavioral.drivers import run_panda_tracking
+    from behavioral.drivers import run_example02_inward_collision
 
-    metrics = run_panda_tracking(script_name="inward_collision", iterations=420, collision=True)
+    metrics = run_example02_inward_collision(iterations=420)
     assert metrics.min_clearance >= 0.045
     assert metrics.max_jump <= 0.25
     assert metrics.flip_count == 0
-    # Known solver issue: joint 4 can overshoot ~0.0105 rad under this push.
-    # Tracked separately; do not weaken the example or hide the assertion.
-    if metrics.max_joint_limit_violation > 0.001:
-        pytest.xfail(
-            "solver joint-limit overshoot under inward collision "
-            f"({metrics.max_joint_limit_violation:.4f} rad); fixed in a separate PR"
-        )
+    violation = float(metrics.max_joint_limit_violation)
+    assert math.isfinite(violation), violation
+    # Headless example-02 backend currently overshoots ~0.019 rad (report:
+    # 0.0105 rad on the interactive loop). Cap well above that so a worse
+    # safety regression still fails while the known solver bug remains xfail.
+    assert violation <= 0.025, (
+        f"joint-limit violation {violation:.4f} rad exceeds the known "
+        "inward-collision overshoot bound (0.025 rad)"
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Example 02 joint-4 limit overshoot (~0.0105 rad, 78 samples) under "
+        "inward collision is a solver bug being fixed separately; do not patch "
+        "the example. Remove this strict xfail when the 0.001 rad bar holds. "
+        "See docs/testing.md."
+    ),
+)
+def test_t3_joint4_limit_overshoot_xfail() -> None:
+    from behavioral.drivers import run_example02_inward_collision
+
+    metrics = run_example02_inward_collision(iterations=420)
     assert metrics.max_joint_limit_violation <= 0.001
 
 
@@ -179,10 +254,9 @@ def test_t6_dual_arm_ects() -> None:
 def test_t7_bimanual_ai_worker_sg2() -> None:
     from behavioral.drivers import run_bimanual
 
-    try:
-        metrics = run_bimanual(variant="sg2", iterations=420)
-    except Exception as exc:
-        pytest.skip(f"AI Worker assets unavailable: {exc}")
+    bundled = EXAMPLES / "assets/ai_worker/generated/sg2/ffw_sg2_mobile_robot_teleop_collision.urdf"
+    assert bundled.is_file(), f"bundled SG2 collision URDF missing: {bundled}"
+    metrics = run_bimanual(variant="sg2", iterations=420)
     assert _mm(metrics.extra["left_final"]) <= 20.0
     assert _mm(metrics.extra["right_final"]) <= 20.0
     assert _mm(metrics.extra["left_p95"]) <= 25.0
@@ -202,8 +276,8 @@ def test_t7_bimanual_rby1() -> None:
         from embodik.models.rby1 import resolve_rby1_urdf
 
         resolve_rby1_urdf("m")
-    except Exception as exc:
-        pytest.skip(f"RB-Y1 assets unavailable: {exc}")
+    except (FileNotFoundError, RuntimeError) as exc:
+        pytest.skip(f"RB-Y1 SDK assets unavailable: {exc}")
 
     # Drive through the shared panda-style dual EE path is not applicable;
     # exercise the public example's headless-capable import surface instead.
@@ -260,6 +334,9 @@ def test_t8_g1_meshes_present_for_viewer() -> None:
 
 
 def test_t9_spot_full_body_modes() -> None:
+    from examples.example_helpers.spot_whole_body_ik import resolve_spot_ik_urdf
+
+    assert resolve_spot_ik_urdf() is not None, "Spot whole-body URDF could not be resolved"
     script = EXAMPLES / "08_spot_full_body_ik_viser.py"
     modes = ("arm-torso", "torso-only", "full-body", "two-stage")
     for mode in modes:
@@ -274,8 +351,6 @@ def test_t9_spot_full_body_modes() -> None:
             mode,
             timeout=240.0,
         )
-        if result.returncode != 0 and "URDF not found" in (result.stderr + result.stdout):
-            pytest.skip("Spot URDF not available in this environment")
         assert result.returncode == 0, result.stderr + result.stdout
         match = re.search(r"tool_position_error=([0-9.]+) mm", result.stdout)
         assert match, result.stdout
@@ -289,6 +364,12 @@ def test_t9_spot_full_body_modes() -> None:
 def test_t10_spot_locomanip() -> None:
     if not _module_available("mujoco"):
         pytest.skip("mujoco not installed (mjviser extra)")
+    if not _module_available("onnxruntime"):
+        pytest.skip("onnxruntime not installed (mjviser extra)")
+    for name in ("locomanip_policy.onnx", "locomanip_stationary_policy.onnx"):
+        checkpoint = EXAMPLES / "assets/spot_policies" / name
+        assert checkpoint.is_file(), f"vendored Spot policy missing: {checkpoint}"
+        assert not _is_lfs_pointer(checkpoint), f"{name} is still a Git LFS pointer"
     script = EXAMPLES / "09_spot_locomanip_mjviser.py"
     for policy in ("locomanip", "locomanip-stationary"):
         result = _run_example(
@@ -300,8 +381,6 @@ def test_t10_spot_locomanip() -> None:
             policy,
             timeout=300.0,
         )
-        if result.returncode != 0 and "not found" in (result.stderr + result.stdout).lower():
-            pytest.skip(f"Spot locomanip assets unavailable: {result.stderr}")
         assert result.returncode == 0, result.stderr + result.stdout
 
 
@@ -320,14 +399,19 @@ def test_t11_viser_gizmo_headless_and_cfg_mapper() -> None:
     robot = load_robot("panda")
     q = robot.home_configuration()
 
+    actuated = list(robot.get_joint_names())[:8]
+
     class _FakeUrdf:
-        actuated_joint_names = list(robot.get_joint_names())[:8]
+        actuated_joint_names = actuated
 
     class _FakeVis:
         _urdf = _FakeUrdf()
 
     mapped = make_visual_config_mapper(robot, _FakeVis())(q)
     assert mapped.shape == (8,)
+    for index, name in enumerate(actuated):
+        q_index = int(robot.get_joint_config_index(name))
+        assert mapped[index] == pytest.approx(q[q_index])
 
 
 def test_t12_mujoco_teleop_loop() -> None:
@@ -337,6 +421,21 @@ def test_t12_mujoco_teleop_loop() -> None:
     result = _run_example(EXAMPLES / "12_mujoco_teleop_loop.py", "--headless", "--steps", "40")
     assert result.returncode == 0, result.stderr + result.stdout
     assert "ee_error_mm=" in result.stdout
+
+
+def test_t12_setpoint_chunk_stream_mujoco() -> None:
+    if not _module_available("mujoco"):
+        pytest.skip("mujoco not installed")
+    pytest.importorskip("robot_descriptions.panda_description")
+    result = _run_example(
+        EXAMPLES / "16_setpoint_chunk_stream.py",
+        "--mujoco",
+        "--steps",
+        "20",
+        timeout=180.0,
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "steps=20" in result.stdout
 
 
 def test_t13_certified_bend_accept_and_reject() -> None:

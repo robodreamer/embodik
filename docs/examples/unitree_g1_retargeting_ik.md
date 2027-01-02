@@ -42,9 +42,11 @@ The example ships a minimal Unitree G1 visual asset subset under
 the visual URDF, and the 93 mesh files directly referenced by that URDF
 (`meshes/*.STL`, about 47 MB of real geometry stored in Git LFS). Those
 uppercase `.STL` meshes are included in the `embodik-examples` bundle and in
-release wheels built with LFS checkout (they were missing from the 0.26.0
-wheel because packaging only matched lowercase `*.stl`). That packaging choice
-grows the manylinux wheel by roughly +47 MB versus 0.26.0.
+release wheels built with LFS checkout. The 0.26.0 Linux wheels omitted them
+because packaging only matched lowercase `*.stl`; the 0.26.0 macOS wheels and
+sdist already contained the real meshes. Adding them to Linux wheels grows
+each manylinux artifact by about 20 MB compressed (46.61 MB raw), to roughly
+50 MB versus 29.98–30.00 MB on 0.26.0. macOS wheels stay near 46 MB.
 
 If a checkout still has Git LFS pointer files instead of geometry, the example
 downloads the meshes into a user cache and verifies SHA-256 against

@@ -132,7 +132,8 @@ def ensure_g1_visual_meshes(*, mesh_dir: Path | None = None, ref: str | None = N
             f"First failures: {preview}. "
             "From a repository checkout run `git lfs pull "
             "--include='examples/assets/g1/visual/meshes/**'`. "
-            "Release wheels package the meshes directly (~+47 MB vs 0.26.0)."
+            "Release wheels package the meshes directly "
+            "(~47 MB raw; Linux wheels grow ~20 MB compressed vs 0.26.0)."
         )
 
     for name, meta in manifest.items():

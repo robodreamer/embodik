@@ -16,11 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   joints before `update_cfg`, fixing the default-launch joint-count crash.
 - Examples 12 and `16 --mujoco` rewrite `package://` mesh URIs to absolute paths
   before `mujoco.MjModel.from_xml_path`, so MuJoCo can load the Panda URDF.
-- Example packaging now includes uppercase G1 `*.STL` meshes (~+47 MB on
-  LFS-enabled release wheels) and `examples/harnesses/` (needed by example 07
-  headless smoke flags). A checksummed fetch fallback repairs LFS-pointer-only
-  installs. Examples 15–22 are documented as shipping in the next release after
-  0.26.0.
+- Example packaging now includes uppercase G1 `*.STL` meshes (~46.61 MB raw /
+  ~20 MB compressed on Linux wheels) and `examples/harnesses/` (needed by
+  example 07 headless smoke flags). Linux 0.26.0 wheels omitted those meshes
+  because packaging matched only lowercase `*.stl`; macOS 0.26.0 wheels and
+  the sdist already shipped them. A checksummed fetch fallback repairs
+  LFS-pointer-only installs. Examples 15–22 are documented as shipping in the
+  next release after 0.26.0. Custom `EMBODIK_G1_URDF` models keep their own
+  mesh paths; only the bundled visual URDF is rewritten onto the packaged
+  G1 meshes.
 - GPU WBC setup pins Newton `v1.6.1` with Warp `>=1.17,<1.18` in docs, the
   `gpu-wbc` extra, and `scripts/setup_gpu_wbc.sh`, so Newton main's Warp 1.20
   requirement no longer breaks the documented install.

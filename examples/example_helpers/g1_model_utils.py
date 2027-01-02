@@ -152,8 +152,16 @@ def prepare_g1_viewer_urdf_path(urdf_path: Path) -> Path:
             rewrite_g1_urdf_meshdir,
         )
 
-    mesh_dir = ensure_g1_visual_meshes()
-    urdf_path = rewrite_g1_urdf_meshdir(Path(urdf_path), mesh_dir)
+    urdf_path = Path(urdf_path)
+    # Only the bundled visual URDF uses ``filename="meshes/..."`` against the
+    # packaged G1 mesh set. Custom EMBODIK_G1_URDF models keep their own paths.
+    try:
+        is_bundled_visual = urdf_path.resolve() == _BUNDLED_G1_VISUAL_URDF.resolve()
+    except OSError:
+        is_bundled_visual = False
+    if is_bundled_visual:
+        mesh_dir = ensure_g1_visual_meshes()
+        urdf_path = rewrite_g1_urdf_meshdir(urdf_path, mesh_dir)
 
     tree = ET.parse(urdf_path)
     root = tree.getroot()
