@@ -176,7 +176,7 @@ def test_ai_worker_visual_entrypoint_can_require_public_visual_urdf(monkeypatch,
     )
 
 
-def test_examples_copy_hides_internal_harnesses(monkeypatch, tmp_path) -> None:
+def test_examples_copy_includes_g1_headless_harnesses(monkeypatch, tmp_path) -> None:
     copied_examples_dir = _copy_examples_dir(tmp_path)
     from embodik import cli
 
@@ -185,13 +185,14 @@ def test_examples_copy_hides_internal_harnesses(monkeypatch, tmp_path) -> None:
 
     assert cli.examples_cmd(["--copy", str(dest)]) == 0
     assert (dest / "01_basic_ik_simple.py").is_file()
-    assert not (dest / "harnesses").exists()
+    assert (dest / "harnesses" / "g1_headless_harnesses.py").is_file()
 
 
-def test_package_configs_hide_internal_sources_from_public_examples() -> None:
+def test_package_configs_include_g1_headless_harnesses() -> None:
     root = Path(__file__).resolve().parents[1]
     cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
-    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    manifest = (root / "MANIFEST.in").read_text(encoding="utf-8")
 
-    assert 'PATTERN "harnesses" EXCLUDE' in cmake
-    assert '"examples/harnesses/**"' in pyproject
+    assert 'PATTERN "harnesses" EXCLUDE' not in cmake
+    assert "prune examples/harnesses" not in manifest
+    assert (root / "examples" / "harnesses" / "g1_headless_harnesses.py").is_file()
