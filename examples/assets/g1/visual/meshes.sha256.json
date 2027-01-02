@@ -1,0 +1,377 @@
+{
+  "version": 1,
+  "files": {
+    "head_link.STL": {
+      "sha256": "005fb67fbd3eff94aa8bf4a6e83238174e9f91b6721f7111594322f223724411",
+      "size": 932784
+    },
+    "left_ankle_pitch_link.STL": {
+      "sha256": "d49e3abc6f5b12e532062cd575b87b5ef40cd2a3fc18f54a1ca5bba4f773d51d",
+      "size": 71184
+    },
+    "left_ankle_roll_link.STL": {
+      "sha256": "c4092af943141d4d9f74232f3cfa345afc6565f46a077793b8ae0e68b39dc33f",
+      "size": 653384
+    },
+    "left_base_link.STL": {
+      "sha256": "20eb4092a92fc26a14863f5dda257a1db618e6f6d617ea6736a95a819ae10f3f",
+      "size": 3224784
+    },
+    "left_elbow_link.STL": {
+      "sha256": "fa752198accd104d5c4c3a01382e45165b944fbbc5acce085059223324e5bed3",
+      "size": 88784
+    },
+    "left_hip_pitch_link.STL": {
+      "sha256": "4725168105ee768ee31638ef22b53f6be2d7641bfd7cfefe803488d884776fa4",
+      "size": 181684
+    },
+    "left_hip_roll_link.STL": {
+      "sha256": "91f25922ee8a7c3152790051bebad17b4d9cd243569c38fe340285ff93a97acf",
+      "size": 192184
+    },
+    "left_hip_yaw_link.STL": {
+      "sha256": "a16d88aa6ddac8083aa7ad55ed317bea44b1fa003d314fba88965b7ed0f3b55b",
+      "size": 296284
+    },
+    "left_index_1.STL": {
+      "sha256": "8f11238f7d12dea2f3ee0b249aaf6f5349e6381878cca959f1c5943c73122b05",
+      "size": 769484
+    },
+    "left_index_2.STL": {
+      "sha256": "c6a0d4cfea01491e04c1207d107785f93e41b5403fd088017897ef8c1dd1d741",
+      "size": 370184
+    },
+    "left_index_force_sensor_1.STL": {
+      "sha256": "8771bf1b28dfbdc11c2e3ac48a1653b3d76ffc2aa97be3b5dde6552bce3ee034",
+      "size": 360484
+    },
+    "left_index_force_sensor_2.STL": {
+      "sha256": "b37265fad94c155f1d633e2a47e8036a767ff0cb453b8d7fd575da37fb9a3f13",
+      "size": 371784
+    },
+    "left_index_force_sensor_3.STL": {
+      "sha256": "67703ccc1d033e894707e8f4c618db3a5e32767908001bbc7cf1c3b7ac45bf10",
+      "size": 86684
+    },
+    "left_knee_link.STL": {
+      "sha256": "8d92b9e3d3a636761150bb8025e32514c4602b91c7028d523ee42b3e632de477",
+      "size": 854884
+    },
+    "left_little_1.STL": {
+      "sha256": "5497c5650e8a7747140b2ac29bcd360348825ec63adaae487e102d6a30f5f790",
+      "size": 769484
+    },
+    "left_little_2.STL": {
+      "sha256": "54e8c05a4c7ff4c29234cebe5e15b7008199f8c64ffcbac97827d909d5d457c5",
+      "size": 381484
+    },
+    "left_little_force_sensor_1.STL": {
+      "sha256": "b7f94925ce536ab550d8de4a8ba178ac83f5ff59ada18e6accacf05b4ef8e39e",
+      "size": 360484
+    },
+    "left_little_force_sensor_2.STL": {
+      "sha256": "8d2946118292bb77251101ebc6a44235134e5c040a59186eca98e8261efef660",
+      "size": 397784
+    },
+    "left_little_force_sensor_3.STL": {
+      "sha256": "a1e66e5d7f8e4626645571b62d35501a68a75b958365f7ecb6487f7673f1166b",
+      "size": 81784
+    },
+    "left_middle_1.STL": {
+      "sha256": "4b61f8b50c369d3a6b5ae54bb6be22460be5b95a961c2b0e2746a0d1cd0dc46e",
+      "size": 769484
+    },
+    "left_middle_2.STL": {
+      "sha256": "60a19106d3f426ff7db0daea1e50d868585675997baf2d59256cde05415a9fd3",
+      "size": 362384
+    },
+    "left_middle_force_sensor_1.STL": {
+      "sha256": "689c9cba977b219e4ba7fe414a2be29d0916abaf4a37c9612ce2d4e573e57956",
+      "size": 360484
+    },
+    "left_middle_force_sensor_2.STL": {
+      "sha256": "07d636760ce15adbf2d3ade22f12967bd7180af1ee0ecf8ed482d550de8b880e",
+      "size": 326984
+    },
+    "left_middle_force_sensor_3.STL": {
+      "sha256": "6ac1da64c4c315d42e1c512534bba93fa99dfd47b9bc664bea1d1ab04c59c72a",
+      "size": 80584
+    },
+    "left_palm_force_sensor.STL": {
+      "sha256": "bcf9ab7e06e43decd44fd91f8af1af458c28c5b6ad05a10359e2f6c773c39044",
+      "size": 1614284
+    },
+    "left_ring_1.STL": {
+      "sha256": "e3c37d91db2c6303a5a8d4de6818fcb623977fb31b6d36e0dcd71f6aa12804a0",
+      "size": 769484
+    },
+    "left_ring_2.STL": {
+      "sha256": "8fc9afd0506ec9d08d4f2cf9d9b0ed2244d42dc9480a6069e90ac296795a475b",
+      "size": 370184
+    },
+    "left_ring_force_sensor_1.STL": {
+      "sha256": "39eb919b60ca7b3a302ea98b38acd772decc4d366e9e538cd6fbfef7d8ae0c2d",
+      "size": 360484
+    },
+    "left_ring_force_sensor_2.STL": {
+      "sha256": "fe53355bcf543c4b9aa8014e53f41de4a79a077f703e078bc23211b434ee285a",
+      "size": 371784
+    },
+    "left_ring_force_sensor_3.STL": {
+      "sha256": "cb4e12318b8312f3b3b7715b7a25a121f39a7ecf09567e13565a2f5578f3be95",
+      "size": 86684
+    },
+    "left_shoulder_pitch_link.STL": {
+      "sha256": "f0d1cfd02fcf0d42f95e678eeca33da3afbcc366ffba5c052847773ec4f31d52",
+      "size": 176784
+    },
+    "left_shoulder_roll_link.STL": {
+      "sha256": "fb9df21687773522598dc384f1a2945c7519f11cbc8bd372a49170316d6eee88",
+      "size": 400284
+    },
+    "left_shoulder_yaw_link.STL": {
+      "sha256": "1aa97e9748e924336567992181f78c7cd0652fd52a4afcca3df6b2ef6f9e712e",
+      "size": 249184
+    },
+    "left_thumb_1.STL": {
+      "sha256": "34b3dd9780b36c30d3f4511c329c19d3fd795aeb1c5f1858edfc5550fc8bc5b9",
+      "size": 32184
+    },
+    "left_thumb_2.STL": {
+      "sha256": "9b92a6db621b47b906ae876e8d76466e9e2d401e59b2ceeb4e8cf9133d943ce1",
+      "size": 576384
+    },
+    "left_thumb_3.STL": {
+      "sha256": "c09118bdf1945a2ca8db0e8d5778a867d043c9e8800b4a580960f837fd41bd8c",
+      "size": 424484
+    },
+    "left_thumb_4.STL": {
+      "sha256": "cb1622e47f88e995e3e9b5547b12ecffe8a8f63507b3e7e21b5c68bbd72d0422",
+      "size": 547784
+    },
+    "left_thumb_force_sensor_1.STL": {
+      "sha256": "adcb86ba50155a232c986a8bd18b11ca97614183bc26bc2a8e60e2c36241c5d6",
+      "size": 359684
+    },
+    "left_thumb_force_sensor_2.STL": {
+      "sha256": "978f8801b8cee0723cc6dcbbe0e1c9e72c1333cf2aa241245e20154e08672485",
+      "size": 127484
+    },
+    "left_thumb_force_sensor_3.STL": {
+      "sha256": "131944a43da1114c6541c10b0122febd222001f32015e6fb9156b5354cf1d1c0",
+      "size": 294484
+    },
+    "left_thumb_force_sensor_4.STL": {
+      "sha256": "6b71f0c45400bb664a4a54bed38a52123654fcdc422fa3dbe70f30dfafb33bf3",
+      "size": 64584
+    },
+    "left_wrist_pitch_link.STL": {
+      "sha256": "b251d8e05047f695d0f536cd78c11973cfa4e78d08cfe82759336cc3471de3a9",
+      "size": 85984
+    },
+    "left_wrist_roll_link.STL": {
+      "sha256": "edc387c9a0ba8c2237e9b296d32531426fabeb6f53e58df45c76106bca74148c",
+      "size": 356184
+    },
+    "left_wrist_yaw_link.STL": {
+      "sha256": "83f8fb3a726bf9613d65dd14f0f447cb918c3c95b3938042a0c9c09749267d3b",
+      "size": 318684
+    },
+    "logo_link.STL": {
+      "sha256": "8571a0a19bc4916fa55f91449f51d5fdefd751000054865a842449429d5f155b",
+      "size": 243384
+    },
+    "pelvis.STL": {
+      "sha256": "5ba6bbc888e630550140d3c26763f10206da8c8bd30ed886b8ede41c61f57a31",
+      "size": 1060884
+    },
+    "pelvis_contour_link.STL": {
+      "sha256": "5cc5c2c7a312329e3feeb2b03d3fc09fc29705bd01864f6767e51be959662420",
+      "size": 1805184
+    },
+    "right_ankle_pitch_link.STL": {
+      "sha256": "15be426539ec1be70246d4d82a168806db64a41301af8b35c197a33348c787a9",
+      "size": 71184
+    },
+    "right_ankle_roll_link.STL": {
+      "sha256": "4b66222ea56653e627711b56d0a8949b4920da5df091da0ceb343f54e884e3a5",
+      "size": 653784
+    },
+    "right_base_link.STL": {
+      "sha256": "77930c4a5df7536f95883e3f50b3fc21a12cb34bfc0b03b71ab859d166595b70",
+      "size": 4517284
+    },
+    "right_elbow_link.STL": {
+      "sha256": "1be925d7aa268bb8fddf5362b9173066890c7d32092c05638608126e59d1e2ab",
+      "size": 88784
+    },
+    "right_hip_pitch_link.STL": {
+      "sha256": "e4f3c99d7f4a7d34eadbef9461fc66e3486cb5442db1ec50c86317d459f1a9c6",
+      "size": 181284
+    },
+    "right_hip_roll_link.STL": {
+      "sha256": "4c254ef66a356f492947f360dd931965477b631e3fcc841f91ccc46d945d54f6",
+      "size": 192684
+    },
+    "right_hip_yaw_link.STL": {
+      "sha256": "e479c2936ca2057e9eb2f7dff6c189b7419d7b8484dea0b298cbb36a2a6aa668",
+      "size": 296284
+    },
+    "right_index_1.STL": {
+      "sha256": "841fb085be3cb6241afd61e980c7d485979ea148d4d5fc7f3ef18cbc965849c7",
+      "size": 772784
+    },
+    "right_index_2.STL": {
+      "sha256": "6fe0e0a17722a4f94da64f2968dca657968749cbc4e3e4efd923004b1fe220c4",
+      "size": 372484
+    },
+    "right_index_force_sensor_1.STL": {
+      "sha256": "3d018762fd881339547ec0d5c7db485e1c658c5990bfc9cb5f672b925132d4ee",
+      "size": 359084
+    },
+    "right_index_force_sensor_2.STL": {
+      "sha256": "51d8fe89c0cac9b27e02b6bc376ad563662e61b6d9848e72c11ff4754693dcc7",
+      "size": 371084
+    },
+    "right_index_force_sensor_3.STL": {
+      "sha256": "ce1c602107bbf676f3ed6e6cc7db7a0470dab2c86b7869ef9af6339a518e641a",
+      "size": 87284
+    },
+    "right_knee_link.STL": {
+      "sha256": "63c4008449c9bbe701a6e2b557b7a252e90cf3a5abcf54cee46862b9a69f8ec8",
+      "size": 852284
+    },
+    "right_little_1.STL": {
+      "sha256": "28ee0c6be1093f58a05336a7aa29db4a4fda9aa172995192888da089e8dd1de2",
+      "size": 772784
+    },
+    "right_little_2.STL": {
+      "sha256": "ec95e04ec5d18fc361de8e6bcd5bd679062102383fc94300c6699ed29ceadcc7",
+      "size": 380384
+    },
+    "right_little_force_sensor_1.STL": {
+      "sha256": "8aa1a7ff03831f404bff637183b634c4f6ceefd8c8c7aecc100235306991e165",
+      "size": 359084
+    },
+    "right_little_force_sensor_2.STL": {
+      "sha256": "547787ef2652ac8542a7c10887804aa6c89f8df99507e9b1aa49cdfd0d9630da",
+      "size": 397084
+    },
+    "right_little_force_sensor_3.STL": {
+      "sha256": "d9f3bbee9a8503a640a48b4dc6b41626a36399e817212f2721f8b75c2eb3b9b3",
+      "size": 81784
+    },
+    "right_middle_1.STL": {
+      "sha256": "f59e43313ff184df2a5952e0133547ec045f25caeb25df5ab033974355aee9c1",
+      "size": 772784
+    },
+    "right_middle_2.STL": {
+      "sha256": "a24067ed07fdd23231f2b36cae8facef5ead5f54b437bb4c223f5b6da1854ab2",
+      "size": 363384
+    },
+    "right_middle_force_sensor_1.STL": {
+      "sha256": "51ee2498f8850dc6db01fc9131d26073b37fb5e71d8dc2e7608b58a3b5cc2354",
+      "size": 359084
+    },
+    "right_middle_force_sensor_2.STL": {
+      "sha256": "44887e8882464cf3dd199969b871dfac55953e5786518e7449a483ad65d43fa2",
+      "size": 326984
+    },
+    "right_middle_force_sensor_3.STL": {
+      "sha256": "05c624cc2bf56794f4b7d72d5bf18ac57aef79e070c9f95d363bc857ddfaeafa",
+      "size": 80384
+    },
+    "right_palm_force_sensor.STL": {
+      "sha256": "17efd06f3d3b2d37974358e7e326a692d2ec4ed5fb5860579878c707edc313e7",
+      "size": 1584484
+    },
+    "right_ring_1.STL": {
+      "sha256": "aeddbba2979d74161084ef77440e230f11463f40199127ca68919bbd32108cc2",
+      "size": 772784
+    },
+    "right_ring_2.STL": {
+      "sha256": "7cbde11ddddd6dbd713369d6f78441cddc19b8970451909e75735f8155f66cba",
+      "size": 372484
+    },
+    "right_ring_force_sensor_1.STL": {
+      "sha256": "23f4476d3376312f269c0dedc201cf7d0f984a00361845e77d4e5bddc62c7c5f",
+      "size": 359084
+    },
+    "right_ring_force_sensor_2.STL": {
+      "sha256": "2785844f93f2a0daf8cd5040e0b9d9bf6914b2fcb11da03f07673d86bcbecaaa",
+      "size": 371084
+    },
+    "right_ring_force_sensor_3.STL": {
+      "sha256": "4c5867e907b315e5d63b46761a22ce1073b4a54a9d70986ec97b080addb43735",
+      "size": 87284
+    },
+    "right_shoulder_pitch_link.STL": {
+      "sha256": "24cdb387e0128dfe602770a81c56cdce3a0181d34d039a11d1aaf8819b7b8c02",
+      "size": 176784
+    },
+    "right_shoulder_roll_link.STL": {
+      "sha256": "962b97c48f9ce9e8399f45dd9522e0865d19aa9fd299406b2d475a8fc4a53e81",
+      "size": 401884
+    },
+    "right_shoulder_yaw_link.STL": {
+      "sha256": "a0b76489271da0c72461a344c9ffb0f0c6e64f019ea5014c1624886c442a2fe5",
+      "size": 249984
+    },
+    "right_thumb_1.STL": {
+      "sha256": "f7391353fdc66ceaf7c17858e15661586d7c568aede39ea193392ea0388e48eb",
+      "size": 32184
+    },
+    "right_thumb_2.STL": {
+      "sha256": "f232ea88a0b8b00e69a8010afc8ef8612d728b06610412aa47d1b5c678db21eb",
+      "size": 579884
+    },
+    "right_thumb_3.STL": {
+      "sha256": "c5399c76843875fd45bbd4889d3fae3cac56a41c7b752b8f676461efc4ee8971",
+      "size": 424684
+    },
+    "right_thumb_4.STL": {
+      "sha256": "57b34b3035c42a75c43bacf66a4e847a320476718c974e92a9cad460906a3b39",
+      "size": 547584
+    },
+    "right_thumb_force_sensor_1.STL": {
+      "sha256": "b1d437529cd7630ca7ee2cff7a778fb6b72c9c0eeee1528cc9514e9ce8a071e1",
+      "size": 359884
+    },
+    "right_thumb_force_sensor_2.STL": {
+      "sha256": "fb2202e0dd46048869fd1d3300780846db55f8ef3f1ce945a9f507b1c9d49e62",
+      "size": 126684
+    },
+    "right_thumb_force_sensor_3.STL": {
+      "sha256": "57c898b18208acbbc564c8250242b2b615a09076e894f9ebc7641ae539538f30",
+      "size": 294384
+    },
+    "right_thumb_force_sensor_4.STL": {
+      "sha256": "077fcbca5d0e6306110f5b98a446a55ea24bb551867005f39cef73fccadfffc9",
+      "size": 64584
+    },
+    "right_wrist_pitch_link.STL": {
+      "sha256": "d22f8f3b3127f15a63e5be1ee273cd5075786c3142f1c3d9f76cbf43d2a26477",
+      "size": 79584
+    },
+    "right_wrist_roll_link.STL": {
+      "sha256": "a7ee9212ff5b94d6cb7f52bb1bbf3f352194d5b598acff74f4c77d340c5b344f",
+      "size": 356084
+    },
+    "right_wrist_yaw_link.STL": {
+      "sha256": "bc9dece2d12509707e0057ba2e48df8f3d56db0c79410212963a25e8a50f61a6",
+      "size": 341484
+    },
+    "torso_link_rev_1_0.STL": {
+      "sha256": "11ddb46f2098efbbd8816b1d65893632d8e78be936376c7cdcd6771899ccc723",
+      "size": 2570584
+    },
+    "waist_roll_link_rev_1_0.STL": {
+      "sha256": "b67c347a05abc3e8ddae600d98a082bee273bb39f8e651647708b0a7140a8a97",
+      "size": 85884
+    },
+    "waist_yaw_link_rev_1_0.STL": {
+      "sha256": "ec6db442b11f25eed898b5add07940c85d804f300de24dcbd264ccd8be7d554c",
+      "size": 619984
+    }
+  }
+}

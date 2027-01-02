@@ -5,18 +5,28 @@
 #   pixi run setup-gpu-wbc
 #
 # The command creates the cuda environment, installs EmbodiK, selects a Torch
-# wheel that can execute on this GPU, then installs the sibling Newton checkout.
-# Newton is installed after any Torch repair because that repair replaces the
-# CUDA environment's Python packages.
+# wheel that can execute on this GPU, then installs a Warp-1.17-compatible
+# Newton checkout (tag v1.6.1 by default). Newton is installed after any
+# sm_120 Torch repair because that repair replaces the CUDA environment's
+# Python packages.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo_root}"
 
+# Pin to the validated Newton 1.6.x line (Warp >=1.17,<1.18). Newton main
+# already requires Warp >= 1.20 and breaks the cuda env's Warp pin.
+newton_ref="${NEWTON_REF:-v1.6.1}"
 newton_dir="${NEWTON_DIR:-${repo_root}/../newton}"
 if [[ ! -f "${newton_dir}/pyproject.toml" ]]; then
-  echo "Cloning Newton into ${newton_dir}"
-  git clone --depth 1 https://github.com/newton-physics/newton.git "${newton_dir}"
+  echo "Cloning Newton ${newton_ref} into ${newton_dir}"
+  git clone --depth 1 --branch "${newton_ref}" https://github.com/newton-physics/newton.git "${newton_dir}"
+else
+  echo "Using existing Newton checkout at ${newton_dir}"
+  if git -C "${newton_dir}" rev-parse --verify HEAD >/dev/null 2>&1; then
+    current="$(git -C "${newton_dir}" describe --tags --exact-match 2>/dev/null || git -C "${newton_dir}" rev-parse --short HEAD)"
+    echo "  current ref: ${current} (override with NEWTON_DIR / NEWTON_REF)"
+  fi
 fi
 
 echo "Installing EmbodiK into the Pixi cuda environment"
@@ -36,7 +46,7 @@ fi
 
 echo "Installing Newton from ${newton_dir}"
 pixi run -e cuda python -m pip install -e "${newton_dir}" --no-deps
-pixi run -e cuda python -c "import newton, torch, embodik"
+pixi run -e cuda python -c "import newton, torch, warp, embodik; print(f'newton={getattr(newton, \"__version__\", \"?\")} warp={warp.config.version}')"
 pixi run -e cuda check-cuda
 
 echo "GPU WBC is ready. Run: pixi run -e cuda demo-parallel-tracking"

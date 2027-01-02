@@ -13,6 +13,8 @@ pixi run python examples/16_setpoint_chunk_stream.py --steps 40 --mujoco
 ```
 
 `--mujoco` writes the accepted configuration into MuJoCo when that optional
-package is installed. The default path does not require MuJoCo.
+package is installed. Mesh paths that use `package://` are rewritten to
+absolute paths before MuJoCo loads the URDF. The default path does not require
+MuJoCo.
 
 See [Setpoint chunks and target streams](../setpoint_stream.md).

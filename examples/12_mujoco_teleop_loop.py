@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 import numpy as np
+from example_helpers.mujoco_urdf import materialize_mujoco_urdf
 
 import embodik
 from embodik import IK, load_robot, pose
@@ -86,6 +87,7 @@ def _stream_target(home: np.ndarray, step: int) -> np.ndarray:
 
 def run_loop(args: argparse.Namespace, mujoco: Any) -> int:
     urdf_path = _panda_urdf()
+    mujoco_urdf = str(materialize_mujoco_urdf(urdf_path))
     robot = load_robot(urdf_path)
     q = robot.home_configuration()
     robot.update_configuration(q)
@@ -96,7 +98,7 @@ def run_loop(args: argparse.Namespace, mujoco: Any) -> int:
     )
     home_target = pose(robot.get_frame_pose(PANDA_HAND))
 
-    model = mujoco.MjModel.from_xml_path(urdf_path)
+    model = mujoco.MjModel.from_xml_path(mujoco_urdf)
     data = mujoco.MjData(model)
     mapping = _joint_maps(mujoco, model, robot)
     _apply_q(data, q, mapping)

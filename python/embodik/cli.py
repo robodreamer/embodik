@@ -324,7 +324,6 @@ def examples_cmd(argv: Optional[List[str]] = None) -> int:
             dst_str,
             ignore=shutil.ignore_patterns(
                 "_scratch*",
-                "harnesses",
             ),
         )
         print(f"✓ Copied examples to {dest}")

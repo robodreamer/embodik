@@ -7,7 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- README and docs Quick Start snippets now load `panda_description`, use the
+  real `panda_hand_tcp` frame, and call `robot.update_configuration(q)` before
+  reading the target pose so the ten-line sample runs as written.
+- Example 11's interactive Viser path maps EmbodiK `q` onto the URDF actuated
+  joints before `update_cfg`, fixing the default-launch joint-count crash.
+- Examples 12 and `16 --mujoco` rewrite `package://` mesh URIs to absolute paths
+  before `mujoco.MjModel.from_xml_path`, so MuJoCo can load the Panda URDF.
+- Example packaging now includes uppercase G1 `*.STL` meshes (~+47 MB on
+  LFS-enabled release wheels) and `examples/harnesses/` (needed by example 07
+  headless smoke flags). A checksummed fetch fallback repairs LFS-pointer-only
+  installs. Examples 15–22 are documented as shipping in the next release after
+  0.26.0.
+- GPU WBC setup pins Newton `v1.6.1` with Warp `>=1.17,<1.18` in docs, the
+  `gpu-wbc` extra, and `scripts/setup_gpu_wbc.sh`, so Newton main's Warp 1.20
+  requirement no longer breaks the documented install.
+
 ### Added
+
+- Deterministic example behavioral suite (`test/test_example_behavioral.py`,
+  `docs/testing.md`) with one seeded headless check per numbered example and
+  GPU-marked skips for examples 10 and 13.
 
 - Additive action-space adapter `embodik.actions` (`ActionSpace`, `decode_action`,
   `apply_pose_delta`) that converts absolute poses, base-frame deltas,

@@ -77,7 +77,13 @@ pixi run python -m pytest test/test_robot_model.py
 
 # Hardware-style seed recovery (joint limits + self-collision)
 pixi run python -m pytest test/test_hardware_seed_recovery.py
+
+# Deterministic example behavioral suite (CPU-feasible; GPU cases skip)
+pixi run python -m pytest test/test_example_behavioral.py -m behavioral
 ```
+
+See [Example Behavioral Tests](testing.md) for the per-example thresholds,
+seeded target scripts, and GPU skip policy.
 
 ## Code Style
 

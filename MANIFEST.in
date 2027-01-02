@@ -14,9 +14,10 @@ recursive-include python_bindings *.cpp *.cmake CMakeLists.txt
 # Include Python package source
 recursive-include python/embodik *.py
 
-# Include examples directory (will be installed as package data)
+# Include examples directory (will be installed as package data).
+# Keep examples/harnesses so pip users can run G1 headless smoke flags that
+# import harnesses.g1_headless_harnesses from the copied example bundle.
 graft examples
-prune examples/harnesses
 
 # Exclude build artifacts
 global-exclude *.pyc

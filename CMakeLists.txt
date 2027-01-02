@@ -215,11 +215,12 @@ install(EXPORT embodik_targets
 # The extension module is installed by python_bindings/CMakeLists.txt
 # Python source files are included via wheel.packages in pyproject.toml
 
-# Install examples directory for pip-installed users
+# Install examples directory for pip-installed users.
+# Include uppercase mesh suffixes (*.STL) used by the bundled G1 visual assets;
+# Linux packaging is case-sensitive, so *.stl alone drops those meshes.
 install(DIRECTORY examples/
     DESTINATION share/embodik/examples
     FILES_MATCHING
-        PATTERN "harnesses" EXCLUDE
         PATTERN "*.py"
         PATTERN "*.yaml"
         PATTERN "*.md"
@@ -227,9 +228,13 @@ install(DIRECTORY examples/
         PATTERN "*.urdf"
         PATTERN "*.xml"
         PATTERN "*.obj"
+        PATTERN "*.OBJ"
         PATTERN "*.mtl"
         PATTERN "*.png"
         PATTERN "*.stl"
+        PATTERN "*.STL"
+        PATTERN "*.dae"
+        PATTERN "*.DAE"
         PATTERN "*.json"
         PATTERN "*.onnx"
     PATTERN "__pycache__" EXCLUDE

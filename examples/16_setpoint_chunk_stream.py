@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 
 import numpy as np
+from example_helpers.mujoco_urdf import materialize_mujoco_urdf
 
 from embodik import IK, load_robot
 from embodik.stream import SetpointChunk, TargetStream
@@ -67,7 +68,7 @@ def _maybe_mujoco(enabled: bool, urdf_path: str):
             "MuJoCo playback requires the optional 'mujoco' package. "
             "Install it with `pip install mujoco` or omit `--mujoco`."
         ) from exc
-    model = mujoco.MjModel.from_xml_path(urdf_path)
+    model = mujoco.MjModel.from_xml_path(str(materialize_mujoco_urdf(urdf_path)))
     data = mujoco.MjData(model)
     return mujoco, model, data
 

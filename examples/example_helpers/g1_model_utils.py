@@ -137,7 +137,24 @@ def prepare_g1_viewer_urdf_path(urdf_path: Path) -> Path:
     joint is not in the reduced IK model. For these examples the Inspire hand
     joints are passive, so removing mimic tags for viewer-only loading preserves
     the visible fixed hand posture and avoids per-frame log spam.
+
+    Also ensures visual ``*.STL`` meshes are real geometry (release wheels ship
+    them; otherwise they are fetched into a checksummed user cache).
     """
+    try:
+        from example_helpers.g1_mesh_assets import (
+            ensure_g1_visual_meshes,
+            rewrite_g1_urdf_meshdir,
+        )
+    except ModuleNotFoundError:
+        from examples.example_helpers.g1_mesh_assets import (
+            ensure_g1_visual_meshes,
+            rewrite_g1_urdf_meshdir,
+        )
+
+    mesh_dir = ensure_g1_visual_meshes()
+    urdf_path = rewrite_g1_urdf_meshdir(Path(urdf_path), mesh_dir)
+
     tree = ET.parse(urdf_path)
     root = tree.getroot()
     changed = False

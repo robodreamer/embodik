@@ -119,7 +119,9 @@ python3 03_teleop_ik.py
 If pip downloads `embodik-*.tar.gz` or fails while finding native CMake
 packages, use the source-build fallback in the [Installation Guide](../installation.md).
 
-Examples default to the Panda preset; use `--robot <key>` to switch models.
+Most interactive examples default to the Panda preset and accept
+`--robot <key>` where documented. Example `05` is dual-iiwa only and has no
+`--robot` flag.
 
 For repository development, use Pixi:
 
@@ -129,6 +131,23 @@ pixi run python examples/03_teleop_ik.py
 ```
 
 Pass `--robot <key>` when you want a non-default robot preset.
+
+## Package Version Matrix
+
+Published docs track `main`. Not every numbered example was present in every
+PyPI wheel. Use this table before filing "example missing from the bundle"
+issues:
+
+| Examples | First packaged release | Notes |
+| --- | --- | --- |
+| `01`–`09`, `14` | `0.26.0` (and earlier for the oldest demos) | Present in the `embodik-examples --copy` bundle of 0.26.0 |
+| `10`–`13` | `0.26.0` | GPU examples need `embodik[gpu-wbc]` + CUDA; see [GPU WBC](../gpu_solvers.md) |
+| `15`–`22` | next release after `0.26.0` | On `main` now; absent from the 0.26.0 wheel/bundle. Use a source checkout of `main` until that release |
+
+G1 visual meshes (`examples/assets/g1/visual/meshes/*.STL`) and
+`examples/harnesses/` ship in the example bundle starting with the same next
+release, so pip users can run example 07 with visuals and the documented
+headless smoke flags.
 
 ## 🧰 Example Helpers
 

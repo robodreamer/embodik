@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 from example_helpers.ik_common import DEFAULT_VISER_PORT
+from example_helpers.visualization_helpers import make_visual_config_mapper
 
 import embodik
 from embodik import IK, load_robot, pose, r2q
@@ -113,7 +114,10 @@ def run_interactive(args: argparse.Namespace) -> int:
         robot.update_configuration(q)
         server.scene.add_frame(f"/{name}", position=offset, show_axes=False)
         visual = ViserUrdf(server, urdf, root_node_name=f"/{name}/robot")
-        visual.update_cfg(q)
+        # EmbodiK's panda q includes finger joints; ViserUrdf expects actuated
+        # joints only (typically 8). Map by joint name before update_cfg.
+        map_q = make_visual_config_mapper(robot, visual)
+        visual.update_cfg(map_q(q))
         ee = robot.get_frame_pose(PANDA_HAND)
         gizmo = server.scene.add_transform_controls(
             f"/{name}/target",
@@ -121,19 +125,21 @@ def run_interactive(args: argparse.Namespace) -> int:
             position=tuple(np.asarray(ee.translation, dtype=float) + np.asarray(offset)),
             wxyz=tuple(r2q(ee.rotation)),
         )
-        arms.append((robot, q, _make_ik(robot), visual, gizmo, np.asarray(offset, dtype=float)))
+        arms.append(
+            (robot, q, _make_ik(robot), visual, map_q, gizmo, np.asarray(offset, dtype=float))
+        )
 
     print(f"Viser listening on http://localhost:{args.port}")
     step = 0
     try:
         while args.steps == 0 or step < args.steps:
             next_arms = []
-            for robot, q, ik, visual, gizmo, offset in arms:
+            for robot, q, ik, visual, map_q, gizmo, offset in arms:
                 target = pose(gizmo)
                 target[:3, 3] = target[:3, 3] - offset
                 result = ik.step(q, {"ee": target})
-                visual.update_cfg(result.q)
-                next_arms.append((robot, result.q, ik, visual, gizmo, offset))
+                visual.update_cfg(map_q(result.q))
+                next_arms.append((robot, result.q, ik, visual, map_q, gizmo, offset))
             arms = next_arms
             step += 1
             time.sleep(DT)

@@ -40,10 +40,13 @@ Ten-line convenience API (optional `robot_descriptions` extra for named models):
 
 ```python
 import embodik
-robot = embodik.load_robot("path/to/robot.urdf")  # or "panda_description"
+
+# needs: pip install "embodik[descriptions]" (or "embodik[examples]")
+robot = embodik.load_robot("panda_description")
 q = robot.home_configuration()
-ik = embodik.IK(robot, dt=0.01).frame("ee", "tool").posture()
-target = embodik.pose(robot.get_frame_pose("tool"))
+robot.update_configuration(q)
+ik = embodik.IK(robot, dt=0.01).frame("ee", "panda_hand_tcp").posture()
+target = embodik.pose(robot.get_frame_pose("panda_hand_tcp"))
 target[2, 3] += 0.02
 for _ in range(50):
     result = ik.step(q, {"ee": target})

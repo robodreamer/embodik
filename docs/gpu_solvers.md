@@ -34,14 +34,15 @@ copies, target generation, or physics stepping free.
 
 - Python 3.10–3.12 and a working EmbodiK source build;
 - an NVIDIA GPU supported by the installed Torch, Warp, and Newton versions;
-- `torch`, `warp-lang>=1.17.0`, and a compatible Newton installation;
+- `torch`, `warp-lang>=1.17.0,<1.18`, and `newton==1.6.1`;
 - Viser, yourdfpy, and robot descriptions for the visual examples.
 
 With pip or a virtual environment:
 
 ```bash
 python -m pip install -e ".[examples,gpu-wbc]"
-git clone --depth 1 https://github.com/newton-physics/newton.git ../newton
+# Or, without the newton PyPI pin from the extra:
+git clone --depth 1 --branch v1.6.1 https://github.com/newton-physics/newton.git ../newton
 python -m pip install -e ../newton
 ```
 
@@ -53,17 +54,20 @@ the current GPU, and installs Newton:
 pixi run setup-gpu-wbc
 ```
 
-The script clones `../newton` when that checkout is absent. Set `NEWTON_DIR` to
-use a different Newton source tree. It runs `check-cuda` before and after the
-optional `sm_120` Torch repair. Newton is installed after that repair, because
-replacing the Torch wheel removes packages that were installed into the same
-environment. `check-cuda` verifies both CUDA visibility and execution of a real
-kernel for the device architecture. The repair stays inside `.pixi/envs/cuda`.
+The script clones `../newton` at tag `v1.6.1` when that checkout is absent.
+Override with `NEWTON_DIR` / `NEWTON_REF`. It runs `check-cuda` before and after
+the optional `sm_120` Torch repair. Newton is installed after that repair,
+because replacing the Torch wheel removes packages that were installed into
+the same environment. `check-cuda` verifies both CUDA visibility and execution
+of a real kernel for the device architecture. The repair stays inside
+`.pixi/envs/cuda`.
 
-The current integration was validated against the Newton 1.6 development
-line with Warp 1.17.0. Older Warp builds can fail during Newton import before
-an EmbodiK solve begins. The first run builds and caches Newton/Warp kernels for the selected
-model and shape; benchmark only after warm-up.
+The current integration is pinned to Newton `1.6.1` with Warp `>=1.17,<1.18`.
+Newton `main` already requires Warp `>=1.20` and fails to import against the
+cuda environment's Warp pin (`TypeError: unexpected keyword argument
+'inline'`). Do not clone unpinned Newton main for these examples. The first
+run builds and caches Newton/Warp kernels for the selected model and shape;
+benchmark only after warm-up.
 
 ## Run the parallel showcase
 

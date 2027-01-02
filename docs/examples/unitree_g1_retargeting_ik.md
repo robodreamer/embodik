@@ -39,8 +39,18 @@ pixi run python examples/07_unitree_g1_retargeting_ik.py
 
 The example ships a minimal Unitree G1 visual asset subset under
 `examples/assets/g1/visual/`. It contains the BSD-3-Clause upstream license,
-the visual URDF, and only the mesh files directly referenced by that URDF, so
-running the example does not need to download the full Unitree ROS repository.
+the visual URDF, and the 93 mesh files directly referenced by that URDF
+(`meshes/*.STL`, about 47 MB of real geometry stored in Git LFS). Those
+uppercase `.STL` meshes are included in the `embodik-examples` bundle and in
+release wheels built with LFS checkout (they were missing from the 0.26.0
+wheel because packaging only matched lowercase `*.stl`). That packaging choice
+grows the manylinux wheel by roughly +47 MB versus 0.26.0.
+
+If a checkout still has Git LFS pointer files instead of geometry, the example
+downloads the meshes into a user cache and verifies SHA-256 against
+`examples/assets/g1/visual/meshes.sha256.json`, with a clear error when
+verification fails. From a repository clone you can also run
+`git lfs pull --include='examples/assets/g1/visual/meshes/**'`.
 
 The reduced box-collision URDF used for collision-aware IK is bundled under
 `examples/assets/g1/generated/` and is used by default. Override the visual
@@ -49,7 +59,9 @@ model with `EMBODIK_G1_URDF`, or override the collision model with
 
 ## Headless Checks
 
-The public example keeps smoke-test flags for regression coverage:
+The public example keeps smoke-test flags for regression coverage. The
+`examples/harnesses/` package (including `g1_headless_harnesses.py`) ships in
+the example bundle so these flags work after `embodik-examples --copy`:
 
 ```bash
 python 07_unitree_g1_retargeting_ik.py --headless-smoke-steps 4

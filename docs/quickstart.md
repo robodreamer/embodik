@@ -29,10 +29,12 @@ the optional `robot_descriptions` package (`pip install robot_descriptions` or
 ```python
 import embodik
 
-robot = embodik.load_robot("path/to/robot.urdf")
+# needs: pip install "embodik[descriptions]" (or "embodik[examples]")
+robot = embodik.load_robot("panda_description")
 q = robot.neutral_configuration()
-ik = embodik.IK(robot, dt=0.01).frame("ee", "tool").posture()
-result = ik.step(q, {"ee": embodik.pose(robot.get_frame_pose("tool"))})
+robot.update_configuration(q)
+ik = embodik.IK(robot, dt=0.01).frame("ee", "panda_hand_tcp").posture()
+result = ik.step(q, {"ee": embodik.pose(robot.get_frame_pose("panda_hand_tcp"))})
 q = result.q
 ```
 

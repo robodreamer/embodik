@@ -240,22 +240,24 @@ used by this repository's development builds.
 | Examples | `python -m pip install "embodik[examples]"` | Copied examples, robot descriptions, Viser, and Python Pinocchio for scripts that import it directly |
 | Direct visualization | `python -m pip install "embodik[visualization]"` | Viser, mesh loading, and URDF parsing without adding Python Pinocchio |
 | Pinocchio visualization | `python -m pip install "embodik[visualization-pinocchio]"` | Pinocchio's Python ViserVisualizer |
-| Model-derived GPU WBC | `python -m pip install "embodik[gpu-wbc]"` | Torch + Warp 1.17 or newer; also install a compatible Newton build as described below |
+| Model-derived GPU WBC | `python -m pip install "embodik[gpu-wbc]"` | Torch + Warp `>=1.17,<1.18` + Newton `1.6.1` (pinned in the extra) |
 | GPU collision | `python -m pip install "embodik[gpu-collision]"` | NVIDIA Warp collision experiments |
 
-The model-derived WBC examples also need Newton. The current integration is
-validated against Newton's 1.6 development line:
+The model-derived WBC examples need Newton `1.6.1` with Warp `>=1.17,<1.18`.
+The `gpu-wbc` extra pins both. If you install Newton from source instead:
 
 ```bash
-git clone --depth 1 https://github.com/newton-physics/newton.git ../newton
+git clone --depth 1 --branch v1.6.1 https://github.com/newton-physics/newton.git ../newton
 python -m pip install -e ../newton
 python -m pip install -e ".[examples,gpu-wbc]"
 ```
 
-GPU WBC requires a CUDA device recognized by Torch, Warp, and Newton. Kernel
-compilation and graph capture happen on first use for each model/layout; measure
-performance only after warm-up. See [GPU WBC](gpu_solvers.md) for the model
-envelope, capability matrix, and fail-closed behavior.
+Do not clone unpinned Newton `main`: it requires Warp `>=1.20` and breaks the
+documented Warp 1.17 pin. GPU WBC requires a CUDA device recognized by Torch,
+Warp, and Newton. Kernel compilation and graph capture happen on first use for
+each model/layout; measure performance only after warm-up. See
+[GPU WBC](gpu_solvers.md) for the model envelope, capability matrix, and
+fail-closed behavior.
 
 For the repository's Pixi CUDA environment, run the one-step setup:
 
@@ -264,10 +266,10 @@ pixi run setup-gpu-wbc
 ```
 
 That command installs EmbodiK into the `cuda` environment, installs a Torch
-wheel that matches the GPU, and installs a sibling Newton checkout. It clones
-`../newton` when needed. Newton is installed after any `sm_120` Torch repair so
-the repair does not leave the environment without Newton. The repair stays
-inside `.pixi/envs/cuda`.
+wheel that matches the GPU, and installs a sibling Newton `v1.6.1` checkout.
+It clones `../newton` when needed (`NEWTON_REF` overrides the tag). Newton is
+installed after any `sm_120` Torch repair so the repair does not leave the
+environment without Newton. The repair stays inside `.pixi/envs/cuda`.
 
 Then run numbered public Example 10 with
 `pixi run -e cuda demo-parallel-tracking`.
