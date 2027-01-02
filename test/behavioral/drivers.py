@@ -337,16 +337,12 @@ def run_bimanual(variant: str = "sg2", iterations: int = 420) -> RunMetrics:
     left_errors: list[float] = []
     right_errors: list[float] = []
 
-    # Hold the final circle phase briefly so tip error can settle under the
-    # report's ≤20 mm final threshold (measured mid-orbit can land ~21 mm).
-    total_iters = iterations + 40
-    for iteration in range(total_iters):
-        script_iter = min(iteration, iterations - 1)
+    for iteration in range(iterations):
         left_target = embodik.Rt(
-            R=left_R, t=left_t + scripts.circle_bimanual(script_iter, side="left")
+            R=left_R, t=left_t + scripts.circle_bimanual(iteration, side="left")
         )
         right_target = embodik.Rt(
-            R=right_R, t=right_t + scripts.circle_bimanual(script_iter, side="right")
+            R=right_R, t=right_t + scripts.circle_bimanual(iteration, side="right")
         )
         targets = [
             _target(right_name, right_target),
@@ -361,6 +357,152 @@ def run_bimanual(variant: str = "sg2", iterations: int = 420) -> RunMetrics:
         )
         right_err = float(
             np.linalg.norm(robot.get_frame_pose(right_frame).translation - right_target.t)
+        )
+        left_errors.append(left_err)
+        right_errors.append(right_err)
+        metrics.add_pose_error(max(left_err, right_err))
+        metrics.add_clearance(min_collision_clearance(robot, exclude_pairs))
+        metrics.add_joint_limit_violation(joint_limit_violation(robot, q))
+        metrics.add_step_jump(configuration_jump(robot, q_prev, q))
+        q_prev = q.copy()
+    metrics.extra["left_final"] = left_errors[-1]
+    metrics.extra["right_final"] = right_errors[-1]
+    metrics.extra["left_p95"] = float(np.percentile(left_errors, 95))
+    metrics.extra["right_p95"] = float(np.percentile(right_errors, 95))
+    return metrics
+
+
+def run_bimanual_rby1(iterations: int = 420) -> RunMetrics:
+    """Drive example 06 RB-Y1 through the shared bimanual circle script headlessly."""
+    import importlib
+
+    from embodik.models.rby1 import resolve_rby1_urdf
+    from examples.example_helpers.common_bimanual_model_utils import (
+        default_common_bimanual_ik_joint_names,
+        resolve_common_bimanual_frames,
+    )
+    from examples.example_helpers.common_bimanual_teleop_app import (
+        DEFAULT_ARM_NULLSPACE_WEIGHT,
+        DEFAULT_POSTURE_WEIGHT,
+        DEFAULT_RBY1_SEED,
+        DEFAULT_SOLVER_DT,
+        _apply_named_joint_seed,
+        _apply_soft_lift_margin,
+        _compute_support_polygon_from_contacts,
+        _configure_collision_constraint,
+        _generate_common_bimanual_collision_include_pairs,
+        _generate_consecutive_collision_exclusions,
+    )
+
+    example06 = importlib.import_module("06_bimanual_whole_body_ik")
+    urdf_path = example06._prepare_rby1_tip_frame_urdf(resolve_rby1_urdf("m"))
+    collision_urdf_path = urdf_path
+
+    full_robot = embodik.RobotModel(str(collision_urdf_path), floating_base=False)
+    ik_joint_names = default_common_bimanual_ik_joint_names(full_robot.get_joint_names())
+    robot = embodik.RobotModel(
+        str(collision_urdf_path),
+        actuated_joint_names=ik_joint_names,
+        floating_base=False,
+    )
+    q_lo, q_hi = robot.get_joint_limits()
+    q = robot.neutral_configuration()
+    joint_names = list(robot.get_joint_names())
+    joint_name_to_cfg: dict[str, int] = {}
+    for name in joint_names:
+        try:
+            joint_name_to_cfg[name] = int(robot.get_joint_config_index(name))
+        except Exception:
+            pass
+    q = _apply_named_joint_seed(q, joint_name_to_cfg, q_lo, q_hi, DEFAULT_RBY1_SEED)
+    q = _apply_soft_lift_margin(q, joint_name_to_cfg=joint_name_to_cfg, q_lo=q_lo, q_hi=q_hi)
+    robot.update_configuration(q)
+    frames = resolve_common_bimanual_frames(robot.get_frame_names())
+    support = _compute_support_polygon_from_contacts(
+        robot, ("wheel_fl_link", "wheel_fr_link", "wheel_rl_link", "wheel_rr_link")
+    )
+
+    solver = embodik.KinematicsSolver(robot)
+    solver.dt = DEFAULT_SOLVER_DT
+    configure_solver_runtime_policy(solver)
+    solver.enable_position_limits(True)
+    solver.enable_velocity_limits(True)
+    right_task = solver.add_frame_task("right_tool_pose", frames["right_tool"])
+    left_task = solver.add_frame_task("left_tool_pose", frames["left_tool"])
+    for task in (right_task, left_task):
+        task.priority = 0
+        task.weight = 1.0
+    posture = solver.add_posture_task("bimanual_posture")
+    posture.priority = 1
+    posture.weight = DEFAULT_POSTURE_WEIGHT
+    posture.set_target_configuration(q.copy())
+    if hasattr(posture, "set_controlled_joint_indices"):
+        posture_idxs = [
+            joint_name_to_cfg[name] for name in ("torso_0",) if name in joint_name_to_cfg
+        ]
+        posture.set_controlled_joint_indices(posture_idxs)
+    arm_null = solver.add_posture_task("arm_nullspace")
+    arm_null.priority = 1
+    arm_null.weight = DEFAULT_ARM_NULLSPACE_WEIGHT
+    arm_null.set_target_configuration(q.copy())
+
+    exclude_pairs = _generate_consecutive_collision_exclusions(robot, urdf_path)
+    include_pairs = _generate_common_bimanual_collision_include_pairs(
+        robot, urdf_path, exclude_pairs
+    )
+    _configure_collision_constraint(
+        solver,
+        enabled=True,
+        min_distance_m=0.02,
+        max_constraints=8,
+        tuning_mode="balanced",
+        include_pairs=include_pairs,
+        exclude_pairs=exclude_pairs,
+    )
+    solver.configure_com_constraint(
+        support_polygon=support,
+        margin=0.10,
+        frame_name=frames["base"],
+        com_vel_max=0.4,
+        com_acc_max=0.1,
+        use_acceleration_limits=False,
+        proximity_fraction=0.05,
+    )
+
+    left0 = robot.get_frame_pose(frames["left_tool"])
+    right0 = robot.get_frame_pose(frames["right_tool"])
+    left_t = np.asarray(left0.translation, dtype=float).copy()
+    right_t = np.asarray(right0.translation, dtype=float).copy()
+    left_R = np.asarray(left0.rotation, dtype=float).copy()
+    right_R = np.asarray(right0.rotation, dtype=float).copy()
+    metrics = RunMetrics()
+    step_opts = _step_options()
+    q_prev = q.copy()
+    left_errors: list[float] = []
+    right_errors: list[float] = []
+    for iteration in range(iterations):
+        left_target = embodik.Rt(
+            R=left_R, t=left_t + scripts.circle_bimanual(iteration, side="left")
+        )
+        right_target = embodik.Rt(
+            R=right_R, t=right_t + scripts.circle_bimanual(iteration, side="right")
+        )
+        result = solver.solve_position_step(
+            q,
+            [
+                _target("right_tool_pose", right_target),
+                _target("left_tool_pose", left_target),
+            ],
+            step_opts,
+        )
+        if result.status in ACCEPTED:
+            q = np.asarray(result.q_solution, dtype=float)
+        robot.update_configuration(q)
+        left_err = float(
+            np.linalg.norm(robot.get_frame_pose(frames["left_tool"]).translation - left_target.t)
+        )
+        right_err = float(
+            np.linalg.norm(robot.get_frame_pose(frames["right_tool"]).translation - right_target.t)
         )
         left_errors.append(left_err)
         right_errors.append(right_err)
@@ -425,16 +567,14 @@ def run_g1_arms(iterations: int = 150) -> RunMetrics:
     palm_errors: list[float] = []
     foot_errors: list[float] = []
 
-    total_iters = iterations + 80  # hold final palm targets so the IK settles
-    for iteration in range(total_iters):
-        script_iter = min(iteration, iterations - 1)
+    for iteration in range(iterations):
         targets = []
         desired = {}
         for key, (t0, R0) in home.items():
             if key == "right_palm":
-                offset = scripts.g1_arms(script_iter, side="right")
+                offset = scripts.g1_arms(iteration, side="right")
             elif key == "left_palm":
-                offset = scripts.g1_arms(script_iter, side="left")
+                offset = scripts.g1_arms(iteration, side="left")
             else:
                 offset = np.zeros(3, dtype=float)
             pose = embodik.Rt(R=R0, t=t0 + offset)
@@ -474,4 +614,81 @@ def run_g1_arms(iterations: int = 150) -> RunMetrics:
     metrics.extra["palm_final"] = palm_errors[-1]
     metrics.extra["palm_p95"] = float(np.percentile(palm_errors, 95))
     metrics.extra["foot_final"] = foot_errors[-1]
+    return metrics
+
+
+def run_spot_locomanip_headless(
+    *,
+    policy: str,
+    steps: int = 300,
+) -> RunMetrics:
+    """Run example 09's headless loop and record base height / tilt."""
+    import argparse
+    import importlib.util
+    import math
+
+    import mujoco
+    from example_helpers.spot_locomanip_policy import parse_policy
+
+    example_path = EXAMPLES / "09_spot_locomanip_mjviser.py"
+    module_name = "spot_locomanip_behavioral"
+    spec = importlib.util.spec_from_file_location(module_name, example_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses look up the class module in sys.modules during decoration.
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+
+    args = argparse.Namespace(
+        policy=policy,
+        policy_checkpoint=None,
+        scene=None,
+        spot_urdf=None,
+        headless=True,
+        steps=steps,
+        dt=0.01,
+        spawn_manipulation_objects=False,
+        default_gains=True,
+        port=8080,
+        control_mode="pose",
+        policy_rate_hz=getattr(module, "DEFAULT_POLICY_RATE_HZ", 50.0),
+        async_ik_rate_hz=getattr(module, "DEFAULT_ASYNC_IK_RATE_HZ", 50.0),
+        gpu_wbc=False,
+    )
+    model = module.load_spot_mujoco_model(None, apply_default_gains=True)
+    data = mujoco.MjData(model)
+    controller = module.SpotLocomanipController(
+        model,
+        policy=parse_policy(policy),
+        policy_checkpoint=None,
+        spot_urdf=None,
+        dt=args.dt,
+        policy_rate_hz=float(args.policy_rate_hz),
+        async_ik_rate_hz=float(args.async_ik_rate_hz),
+        gpu_args=args,
+    )
+    controller.reset(model, data)
+    controller.adapter.set_manipulation_objects_enabled(data, False)
+
+    metrics = RunMetrics()
+    min_z = float("inf")
+    max_tilt_deg = 0.0
+    for _ in range(steps):
+        controller.step(model, data, control_mode="pose", ik_enabled=False)
+        mujoco.mj_step(model, data)
+        if (
+            not np.isfinite(data.qpos).all()
+            or not np.isfinite(data.qvel).all()
+            or not np.isfinite(data.ctrl).all()
+        ):
+            raise RuntimeError("MuJoCo state became non-finite")
+        z = float(data.qpos[2])
+        _w, qx, qy, _qz = (float(v) for v in data.qpos[3:7])
+        # Body-z vs world-z angle from free-joint quaternion (wxyz).
+        cos_tilt = max(-1.0, min(1.0, 1.0 - 2.0 * (qx * qx + qy * qy)))
+        tilt_deg = math.degrees(math.acos(cos_tilt))
+        min_z = min(min_z, z)
+        max_tilt_deg = max(max_tilt_deg, tilt_deg)
+    metrics.extra["min_base_z"] = min_z
+    metrics.extra["max_tilt_deg"] = max_tilt_deg
     return metrics

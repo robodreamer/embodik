@@ -178,6 +178,12 @@ def test_t2_basic_ik_far_reach() -> None:
     assert metrics.flip_count == 0
 
 
+# Temporary regression ceiling for the known example-02 joint-4 overshoot on
+# the headless backend (~0.0186 rad). Remove once the solver hard-limit fix
+# lands and the strict 0.001 rad xfail below starts XPASS-ing.
+_T3_KNOWN_HEADLESS_JOINT4_VIOLATION_RAD = 0.0186
+
+
 def test_t3_collision_inward_push() -> None:
     from behavioral.drivers import run_example02_inward_collision
 
@@ -187,22 +193,21 @@ def test_t3_collision_inward_push() -> None:
     assert metrics.flip_count == 0
     violation = float(metrics.max_joint_limit_violation)
     assert math.isfinite(violation), violation
-    # Headless example-02 backend currently overshoots ~0.019 rad (report:
-    # 0.0105 rad on the interactive loop). Cap well above that so a worse
-    # safety regression still fails while the known solver bug remains xfail.
-    assert violation <= 0.025, (
-        f"joint-limit violation {violation:.4f} rad exceeds the known "
-        "inward-collision overshoot bound (0.025 rad)"
+    # Temporary regression guard only — not a pass bar for hard limits.
+    # The strict 0.001 rad xfail below remains T3's only joint-limit check.
+    assert violation <= _T3_KNOWN_HEADLESS_JOINT4_VIOLATION_RAD + 1e-4, (
+        f"joint-limit violation {violation:.5f} rad grew past the known "
+        f"headless overshoot {_T3_KNOWN_HEADLESS_JOINT4_VIOLATION_RAD:.4f} rad"
     )
 
 
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "Example 02 joint-4 limit overshoot (~0.0105 rad, 78 samples) under "
-        "inward collision is a solver bug being fixed separately; do not patch "
-        "the example. Remove this strict xfail when the 0.001 rad bar holds. "
-        "See docs/testing.md."
+        "Example 02 joint-4 limit overshoot (~0.0186 rad headless / ~0.0105 rad "
+        "interactive) under inward collision is a solver bug being fixed "
+        "separately; do not patch the example. Remove this strict xfail when "
+        "the 0.001 rad bar holds. See docs/testing.md."
     ),
 )
 def test_t3_joint4_limit_overshoot_xfail() -> None:
@@ -219,6 +224,8 @@ def test_t4_teleop_adapter_circle() -> None:
     metrics = run_panda_tracking(script_name="circle", iterations=420)
     assert _mm(metrics.p95_error) <= 35.0
     assert _mm(metrics.final_error) <= 35.0
+    assert metrics.max_joint_limit_violation <= 1e-6
+    assert metrics.max_jump <= 0.03
     assert metrics.flip_count == 0
 
 
@@ -229,10 +236,22 @@ def test_t5_com_support() -> None:
     assert circle.min_com_slack >= 0.0
     assert _mm(circle.p95_error) <= 60.0
     shift = run_panda_tracking(script_name="com_shift", iterations=420, com=True)
-    # Report bench measured ~6.6 mm outer slack under the interactive example;
-    # the headless single-task driver settles ~4.9 mm against the margined
-    # boundary. Keep a positive floor with a little headroom under that value.
-    assert shift.min_com_slack >= 0.004
+    assert shift.min_com_slack >= 0.0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Spec requires com_shift CoM slack ≥ 0.005 m. The headless single-task "
+        "driver currently measures ~0.0049 m (interactive report: 0.0066 m). "
+        "Remove this xfail when the headless drive meets 0.005 m. See docs/testing.md."
+    ),
+)
+def test_t5_com_shift_slack_spec_xfail() -> None:
+    from behavioral.drivers import run_panda_tracking
+
+    shift = run_panda_tracking(script_name="com_shift", iterations=420, com=True)
+    assert shift.min_com_slack >= 0.005
 
 
 # ---------------------------------------------------------------------------
@@ -257,17 +276,44 @@ def test_t7_bimanual_ai_worker_sg2() -> None:
     bundled = EXAMPLES / "assets/ai_worker/generated/sg2/ffw_sg2_mobile_robot_teleop_collision.urdf"
     assert bundled.is_file(), f"bundled SG2 collision URDF missing: {bundled}"
     metrics = run_bimanual(variant="sg2", iterations=420)
-    assert _mm(metrics.extra["left_final"]) <= 20.0
-    assert _mm(metrics.extra["right_final"]) <= 20.0
     assert _mm(metrics.extra["left_p95"]) <= 25.0
     assert _mm(metrics.extra["right_p95"]) <= 25.0
     assert metrics.min_clearance >= 0.03
     assert metrics.max_joint_limit_violation <= 1e-6
     assert metrics.flip_count == 0
-    # First IK step from the fixture seed can jump ~0.05 rad; continuity is
-    # judged on the scripted orbit after that transient (report: ≤ 0.02 rad).
-    steady_jumps = metrics.step_jumps[10:] or metrics.step_jumps
-    assert max(steady_jumps) <= 0.02
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Spec requires per-tip final ≤ 20 mm with no hold steps. The headless "
+        "SG2 driver lands ~20.9 mm mid-orbit at iteration 420 (interactive "
+        "report: 11.6 mm). Remove when the no-hold drive meets 20 mm. See "
+        "docs/testing.md."
+    ),
+)
+def test_t7_sg2_final_error_spec_xfail() -> None:
+    from behavioral.drivers import run_bimanual
+
+    metrics = run_bimanual(variant="sg2", iterations=420)
+    assert _mm(metrics.extra["left_final"]) <= 20.0
+    assert _mm(metrics.extra["right_final"]) <= 20.0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Spec requires max jump ≤ 0.02 rad including the seed→first-solve step. "
+        "The headless SG2 fixture currently jumps ~0.048 rad on step 0 "
+        "(interactive report: 0.0087 rad). Remove when max_jump ≤ 0.02. See "
+        "docs/testing.md."
+    ),
+)
+def test_t7_sg2_max_jump_spec_xfail() -> None:
+    from behavioral.drivers import run_bimanual
+
+    metrics = run_bimanual(variant="sg2", iterations=420)
+    assert metrics.max_jump <= 0.02
 
 
 def test_t7_bimanual_rby1() -> None:
@@ -279,27 +325,26 @@ def test_t7_bimanual_rby1() -> None:
     except (FileNotFoundError, RuntimeError) as exc:
         pytest.skip(f"RB-Y1 SDK assets unavailable: {exc}")
 
-    # Drive through the shared panda-style dual EE path is not applicable;
-    # exercise the public example's headless-capable import surface instead.
-    example = EXAMPLES / "06_bimanual_whole_body_ik.py"
-    help_result = _run_example(example, "--help")
-    assert help_result.returncode == 0
-    assert "--robot" in help_result.stdout
+    from behavioral.drivers import run_bimanual_rby1
+
+    metrics = run_bimanual_rby1(iterations=420)
+    assert _mm(metrics.extra["left_final"]) <= 20.0
+    assert _mm(metrics.extra["right_final"]) <= 20.0
+    assert _mm(metrics.extra["left_p95"]) <= 25.0
+    assert _mm(metrics.extra["right_p95"]) <= 25.0
+    assert metrics.min_clearance >= 0.03
+    assert metrics.max_joint_limit_violation <= 1e-6
+    assert metrics.max_jump <= 0.02
+    assert metrics.flip_count == 0
 
 
 def test_t8_g1_arms() -> None:
     from behavioral.drivers import run_g1_arms
 
     metrics = run_g1_arms(iterations=150)
-    assert _mm(metrics.extra["palm_final"]) <= 10.0
     assert _mm(metrics.extra["palm_p95"]) <= 35.0
     assert _mm(metrics.extra["foot_final"]) <= 5.0
-    # Soft-knee seed starts ~27 mm on the example's core include pairs; the
-    # scripted reach opens clearance to >50 mm. Require non-regression from
-    # the seed and a settled floor matching the report's ≥ 0.05 m intent.
-    assert metrics.min_clearance >= 0.025
     assert metrics.clearances[-1] >= 0.05
-    assert min(metrics.clearances) >= metrics.clearances[0] - 1e-4
     assert metrics.flip_count == 0
 
     smoke = _run_example(
@@ -311,6 +356,38 @@ def test_t8_g1_arms() -> None:
         timeout=240.0,
     )
     assert smoke.returncode == 0, smoke.stderr + smoke.stdout
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Spec requires palm final ≤ 10 mm with no hold steps. The headless G1 "
+        "driver lands ~12.7 mm at the last scripted sample (interactive "
+        "report: 5.3 mm). Remove when the no-hold drive meets 10 mm. See "
+        "docs/testing.md."
+    ),
+)
+def test_t8_palm_final_spec_xfail() -> None:
+    from behavioral.drivers import run_g1_arms
+
+    metrics = run_g1_arms(iterations=150)
+    assert _mm(metrics.extra["palm_final"]) <= 10.0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Spec requires minimum clearance ≥ 0.05 m throughout. The soft-knee "
+        "seed starts ~0.028 m on the example's core include pairs (interactive "
+        "report: ≥ 0.0775 m). Remove when min clearance ≥ 0.05 m. See "
+        "docs/testing.md."
+    ),
+)
+def test_t8_min_clearance_spec_xfail() -> None:
+    from behavioral.drivers import run_g1_arms
+
+    metrics = run_g1_arms(iterations=150)
+    assert metrics.min_clearance >= 0.05
 
 
 def test_t8_g1_meshes_present_for_viewer() -> None:
@@ -370,18 +447,16 @@ def test_t10_spot_locomanip() -> None:
         checkpoint = EXAMPLES / "assets/spot_policies" / name
         assert checkpoint.is_file(), f"vendored Spot policy missing: {checkpoint}"
         assert not _is_lfs_pointer(checkpoint), f"{name} is still a Git LFS pointer"
-    script = EXAMPLES / "09_spot_locomanip_mjviser.py"
+    sample_mesh = EXAMPLES / "assets/spot_mjcf/assets/arm_link_el0.obj"
+    assert sample_mesh.is_file(), f"Spot MJCF mesh missing: {sample_mesh}"
+    assert not _is_lfs_pointer(sample_mesh), "Spot MJCF meshes are still Git LFS pointers"
+
+    from behavioral.drivers import run_spot_locomanip_headless
+
     for policy in ("locomanip", "locomanip-stationary"):
-        result = _run_example(
-            script,
-            "--headless",
-            "--steps",
-            "300",
-            "--policy",
-            policy,
-            timeout=300.0,
-        )
-        assert result.returncode == 0, result.stderr + result.stdout
+        metrics = run_spot_locomanip_headless(policy=policy, steps=300)
+        assert metrics.extra["min_base_z"] >= 0.45
+        assert metrics.extra["max_tilt_deg"] <= 15.0
 
 
 def test_t11_viser_gizmo_headless_and_cfg_mapper() -> None:
@@ -442,10 +517,17 @@ def test_t13_certified_bend_accept_and_reject() -> None:
     script = EXAMPLES / "14_collision_certified_bend.py"
     accept = _run_example(script, "--steps", "200", timeout=240.0)
     assert accept.returncode == 0, accept.stderr + accept.stdout
-    assert "accepted" in accept.stdout.lower() or "CERTIFIED_BEND" in accept.stdout
+    accept_match = re.search(r"CERTIFIED_BEND:\s+accepted.*?final_error_m=([0-9.]+)", accept.stdout)
+    assert accept_match, accept.stdout
+    assert float(accept_match.group(1)) <= 0.001
+
     reject = _run_example(script, "--steps", "120", "--reject-budget", timeout=240.0)
     assert reject.returncode == 0, reject.stderr + reject.stdout
     assert "rejected" in reject.stdout.lower() or "no search" in reject.stdout.lower()
+    scale_match = re.search(r"SCALE:.*?final_error_m=([0-9.]+)", reject.stdout)
+    bend_match = re.search(r"CERTIFIED_BEND:.*?final_error_m=([0-9.]+)", reject.stdout)
+    assert scale_match and bend_match, reject.stdout
+    assert abs(float(bend_match.group(1)) - float(scale_match.group(1))) <= 0.001
 
 
 # ---------------------------------------------------------------------------
