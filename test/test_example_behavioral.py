@@ -303,14 +303,17 @@ def test_t8_g1_arms() -> None:
     assert _mm(metrics.extra["palm_p95"]) <= 35.0
     assert _mm(metrics.extra["foot_final"]) <= 5.0
     # Soft-knee seed torso↔shoulder clearance starts ~0.028 m under the
-    # example's core include pairs, so an absolute ≥0.05 m floor is not the
-    # right bar. Require non-regression from the seed and positivity over the
-    # whole run (not only the final frame). See docs/testing.md.
+    # example's core include pairs, so a whole-run ≥0.05 m minimum is
+    # infeasible. Keep seed non-regression and positivity over the whole run,
+    # plus the previous floors: min ≥0.025 m and final-frame ≥0.05 m.
+    # See docs/testing.md.
     assert metrics.clearances, "expected clearance samples"
     initial_clearance = float(metrics.clearances[0])
     assert metrics.min_clearance >= initial_clearance - 0.001
     assert metrics.min_clearance > 0.0
     assert all(c > 0.0 for c in metrics.clearances)
+    assert metrics.min_clearance >= 0.025
+    assert metrics.clearances[-1] >= 0.05
     assert metrics.flip_count == 0
 
     smoke = _run_example(

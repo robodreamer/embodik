@@ -37,9 +37,9 @@ skip unless CUDA + the pinned Newton/Warp stack are available.
 | T5 | 04 | `circle` + `com_shift` with example 04 fixed step (`adaptive_dt=False`) | CoM slack ≥ 0 at every step; `com_shift` slack ≥ 0.005 m; circle p95 ≤ 60 mm |
 | T6 | 05 | `dual_shift` | Midpoint / grasp final ≤ 10 mm; clearance ≥ 0.20 m; max jump ≤ 0.01 rad |
 | T7 | 06 | `circle_bimanual` (sg2 + RB-Y1), example defaults: 2 IK iterations, on-path start | Per-tip final ≤ 20 mm, p95 ≤ 25 mm; clearance ≥ 0.03 m; 0 limit violations; 0 flips; max jump ≤ 0.02 rad (active guard, not behind an xfail). RB-Y1 skips only on resolver `FileNotFoundError` / `RuntimeError` |
-| T8 | 07 | `g1_arms` for 420 iterations + headless IK smoke | Palm final ≤ 10 mm, p95 ≤ 35 mm; foot drift ≤ 5 mm; 0 flips. Clearance: min over the whole run never drops below (initial − 1 mm) and stays > 0 on every sample (see below) |
+| T8 | 07 | `g1_arms` for 420 iterations + headless IK smoke | Palm final ≤ 10 mm, p95 ≤ 35 mm; foot drift ≤ 5 mm; 0 flips. Clearance: min never drops below (initial − 1 mm) and stays > 0 on every sample; also min ≥ 0.025 m and final frame ≥ 0.05 m (see below) |
 | T9 | 08 | `--headless --steps 50 --target-dx 0.1` | Tool ≤ 1 mm (arm-torso / full-body / two-stage), ≤ 10 mm (torso-only); foot anchor ≤ 1 mm (parsed from example numeric printout) |
-| T10 | 09 | headless instrumented loop, 300 steps, both policies | Base z ≥ 0.45 m throughout; tilt ≤ 15°. Missing optional deps skip; missing vendored policy / MJCF mesh files fail |
+| T10 | 09 | headless instrumented loop, 300 steps, both policies | Base z ≥ 0.45 m throughout; tilt ≤ 15°. Missing optional deps skip; missing vendored policy files fail; one sample Spot MJCF mesh (`arm_link_el0.obj`) is checked for presence and LFS-pointer status |
 | T11 | 11 | Interactive import path + `--headless --steps 40` | No cfg mismatch; headless error ≤ 2 mm |
 | T12 | 12 and 16 | 12: `--headless --steps 40`; 16: `--mujoco --steps 20` when MuJoCo is installed | Exit 0; 12 prints `ee_error_mm`; 16 prints `steps=20` (report contract is exit + output tags, not a tracking bar) |
 | T13 | 14 | Default + `--reject-budget` | Accepted bend final error ≤ 1 mm. Reject budget: rejected and final within 1 mm of SCALE |
@@ -48,14 +48,21 @@ skip unless CUDA + the pinned Newton/Warp stack are available.
 
 ### T8 clearance reasoning
 
-The soft-knee seed starts with about 0.028 m torso↔shoulder clearance under
-example 07's curated core include pairs. That initial value is geometry of the
-default seed, not a tracking regression, so an absolute ≥ 0.05 m floor would
-fail every run before the arms even move. The report's interactive ≥ 0.0775 m
-used a different pair set / recording window. The live bar is therefore:
+The first recorded clearance, taken after the first solver step from the
+soft-knee seed, is about 0.028 m torso↔shoulder under example 07's curated core
+include pairs. That value is geometry of the default seed, not a tracking
+regression, so a whole-run minimum of ≥ 0.05 m is infeasible: the run starts
+below that bar before the arms open. The ≥ 0.05 m check that still holds is
+on the **final** frame after 420 iterations (measured ≈ 0.054 m). The whole-run
+minimum measured with the 420-iteration driver is ≈ 0.0277 m, which still
+clears a 0.025 m floor. The report's interactive ≥ 0.0775 m used a different
+pair set / recording window. The live bar is therefore:
 
 1. `min(clearance) ≥ clearance[0] − 1 mm` (no collapse relative to the seed)
 2. `clearance[i] > 0` for every sample in the run (not only the final frame)
+3. `min(clearance) ≥ 0.025 m` (whole-run floor compatible with the seed)
+4. `clearance[-1] ≥ 0.05 m` (final frame after the arms have opened; not a
+   whole-run 0.05 m minimum)
 
 ### Spec gap kept as strict `xfail`
 
